@@ -1,0 +1,13 @@
+{
+  "is_plant": true,
+  "is_plant_leaf": true,
+  "crop": "Tomato",
+  "issue_type": "disease",
+  "problem": "Early blight leaf spot",
+  "confidence": "high",
+  "steps": [
+    "Remove spotted lower leaves away from plants",
+    "Avoid wetting leaves and ask agriculture officer"
+  ],
+  "not_sure": false
+}

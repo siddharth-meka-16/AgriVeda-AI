@@ -1,0 +1,9 @@
+{
+  "headline": "Remove spotted leaves",
+  "answer": "Remove heavily spotted lower leaves safely and water near the root base in the morning. Source: Tomato care guide",
+  "language": "en",
+  "grounded": true,
+  "sources": [
+    "Tomato care guide"
+  ]
+}

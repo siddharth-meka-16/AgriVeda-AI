@@ -1,0 +1,25 @@
+{
+  "location": "Vijayawada, NTR District",
+  "is_fallback_location": false,
+  "weather": {
+    "temp_c": 29,
+    "condition": "Partly cloudy",
+    "rain_pct": 20,
+    "humidity_pct": 64,
+    "wind_kmh": 12
+  },
+  "actions": [
+    {
+      "title": "Check soil moisture",
+      "reason": "Dry morning window is ideal before irrigation"
+    },
+    {
+      "title": "Inspect lower leaves",
+      "reason": "Humid nights favor early spots on lower foliage"
+    },
+    {
+      "title": "Avoid midday spray",
+      "reason": "Spray before 9 AM when winds stay below 15 km/h"
+    }
+  ]
+}

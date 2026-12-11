@@ -1,0 +1,10 @@
+{
+  "is_plant": false,
+  "is_plant_leaf": false,
+  "crop": "Unknown",
+  "issue_type": "unclear",
+  "problem": "Not a plant leaf",
+  "confidence": "low",
+  "steps": [],
+  "not_sure": true
+}
