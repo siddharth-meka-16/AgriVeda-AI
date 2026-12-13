@@ -4,8 +4,28 @@
 
 ## Current Status (`backend-design` branch)
 - **Phase 0 Complete:** Deep codebase audit, protected UI lock (`SHA-256` hashes + mobile baseline screenshots + fixtures), and full architectural documentation.
-- **Frontend:** Finalized and locked in [`frontend/`](frontend/). Currently operates in graceful static preview mode when `/api/health` is absent, while preserving full live API wiring in [`frontend/api.js`](frontend/api.js).
-- **Backend:** Next phases will build the Python FastAPI + SQLite + Embedded ChromaDB + Gemini/Groq/Open-Meteo backend on `backend-design`.
+- **Phase 1 Complete:** Modular monolithic FastAPI backend foundation (`backend/`), Central `Settings` (`backend/config.py`), SQLite WAL + idempotent versioned migrations (`backend/db/`), embedded `chromadb.PersistentClient` (`embedding_function=None`, empty `agriveda_knowledge_v1`), Gemini & Groq async HTTPX adapters, anonymous session isolation, `/api/health`, `/api/ready`, and `/api/session`.
+- **Frontend:** Finalized and locked in [`frontend/`](frontend/). Serves at `/` through FastAPI when running locally, while still gracefully supporting static preview mode.
+
+## Local Backend Execution
+```powershell
+# 1. Create virtual environment (Python 3.11+ / tested on 3.11.9) and install dependencies
+py -3.11 -m venv venv
+.\venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+
+# 2. Configure local environment variables
+Copy-Item .env.example .env
+
+# 3. Apply SQLite migrations (stored in backend/data/agriveda.db)
+.\venv\Scripts\python.exe -m backend.db.migrate
+
+# 4. Run Phase 1 tests
+.\venv\Scripts\python.exe -m pytest -v
+
+# 5. Start the FastAPI server (single worker required for SQLite/ChromaDB)
+.\venv\Scripts\python.exe -m uvicorn backend.main:app --host 0.0.0.0 --port 8000
+```
+Open `http://localhost:8000/` and check `http://localhost:8000/api/health` and `http://localhost:8000/api/ready`.
 
 ## Locked Stack
 - **UI:** Vanilla HTML, CSS, JavaScript + Browser Web Speech API (`speechSynthesis`)
@@ -16,7 +36,7 @@
 - **Weather:** Open-Meteo + OpenStreetMap Nominatim (cached)
 - **Hosting:** GitHub, Vercel (optional static edge), Render (FastAPI + Persistent Disk)
 
-## Quick Static Preview (No Backend Yet)
+## Quick Static Preview (Frontend Only)
 ```powershell
 python -m http.server 8000 --directory frontend
 ```

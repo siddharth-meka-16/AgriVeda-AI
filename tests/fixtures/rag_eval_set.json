@@ -1,0 +1,131 @@
+{
+  "eval_version": "v1",
+  "cases": [
+    {
+      "id": "en_tomato_disease",
+      "category": "disease_symptoms",
+      "language": "en",
+      "query": "What are early blight disease symptoms and management in tomato?",
+      "expected_crops": ["tomato"],
+      "expected_source_ids": ["ppqs_tomato_ipm", "tnau_tomato_diseases"],
+      "must_abstain": false
+    },
+    {
+      "id": "en_paddy_pest",
+      "category": "crop_identification_pest",
+      "language": "en",
+      "query": "How to manage stem borer and brown planthopper in rice paddy?",
+      "expected_crops": ["paddy"],
+      "expected_source_ids": ["ppqs_rice_ipm", "tnau_rice_protection"],
+      "must_abstain": false
+    },
+    {
+      "id": "en_chilli_disease",
+      "category": "disease_symptoms",
+      "language": "en",
+      "query": "What causes fruit rot and dieback in chilli and how is nursery raised?",
+      "expected_crops": ["chilli"],
+      "expected_source_ids": ["tnau_chilli_diseases", "tnau_chilli_cultivation"],
+      "must_abstain": false
+    },
+    {
+      "id": "en_cotton_irrigation",
+      "category": "irrigation",
+      "language": "en",
+      "query": "When are critical irrigation stages for cotton crop flowering and boll development?",
+      "expected_crops": ["cotton"],
+      "expected_source_ids": ["tnau_cotton_irrigation", "ppqs_cotton_ipm", "tnau_irrigation_critical_stages"],
+      "must_abstain": false
+    },
+    {
+      "id": "en_maize_ipm",
+      "category": "pest_management",
+      "language": "en",
+      "query": "What IPM practices control maize stem borer and cob borer?",
+      "expected_crops": ["maize"],
+      "expected_source_ids": ["ppqs_maize_ipm"],
+      "must_abstain": false
+    },
+    {
+      "id": "en_groundnut_disease",
+      "category": "disease_symptoms",
+      "language": "en",
+      "query": "How to manage tikka leaf spot and collar rot in groundnut?",
+      "expected_crops": ["groundnut"],
+      "expected_source_ids": ["ppqs_groundnut_ipm"],
+      "must_abstain": false
+    },
+    {
+      "id": "en_fertilizer_general",
+      "category": "fertilizer",
+      "language": "en",
+      "query": "Integrated nutrient management and organic manure fertilizer practices for field crops",
+      "expected_crops": ["general"],
+      "expected_source_ids": ["tnau_nutrient_management", "tnau_rice_production", "tnau_chilli_cultivation"],
+      "must_abstain": false
+    },
+    {
+      "id": "en_regional_tnau_tomato",
+      "category": "regional_relevance",
+      "language": "en",
+      "query": "Tomato drip irrigation management in Tamil Nadu TNAU guidelines",
+      "expected_crops": ["tomato"],
+      "expected_source_ids": ["tnau_tomato_irrigation"],
+      "must_abstain": false
+    },
+    {
+      "id": "te_tomato_blight",
+      "category": "telugu_multilingual",
+      "language": "te",
+      "query": "టమోటాలో ఆకు మచ్చ తెగులు లక్షణాలు మరియు నివారణ",
+      "expected_crops": ["tomato"],
+      "expected_source_ids": ["ppqs_tomato_ipm", "tnau_tomato_diseases"],
+      "must_abstain": false
+    },
+    {
+      "id": "te_paddy_irrigation",
+      "category": "telugu_multilingual",
+      "language": "te",
+      "query": "వరి పంటలో నీటిపారుదల మరియు పోషక యాజమాన్యం",
+      "expected_crops": ["paddy"],
+      "expected_source_ids": ["tnau_rice_production", "ppqs_rice_ipm", "tnau_irrigation_critical_stages"],
+      "must_abstain": false
+    },
+    {
+      "id": "hi_paddy_pest",
+      "category": "hindi_multilingual",
+      "language": "hi",
+      "query": "धान की फसल में कीट और रोग प्रबंधन कैसे करें?",
+      "expected_crops": ["paddy"],
+      "expected_source_ids": ["ppqs_rice_ipm", "tnau_rice_protection"],
+      "must_abstain": false
+    },
+    {
+      "id": "hi_cotton_irrigation",
+      "category": "hindi_multilingual",
+      "language": "hi",
+      "query": "कपास की फसल में सिंचाई प्रबंधन कब करें?",
+      "expected_crops": ["cotton"],
+      "expected_source_ids": ["tnau_cotton_irrigation", "ppqs_cotton_ipm"],
+      "must_abstain": false
+    },
+    {
+      "id": "unsupported_strawberry",
+      "category": "unsupported",
+      "language": "en",
+      "query": "How should I prune strawberry runners in summer?",
+      "expected_crops": [],
+      "expected_source_ids": [],
+      "must_abstain": true
+    },
+    {
+      "id": "unsupported_saffron_hi",
+      "category": "unsupported",
+      "language": "hi",
+      "query": "केसर की खेती के लिए मिट्टी और खाद कैसे तैयार करें?",
+      "expected_crops": [],
+      "expected_source_ids": [],
+      "must_abstain": true
+    }
+  ]
+}

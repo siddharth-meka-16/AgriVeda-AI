@@ -5,119 +5,38 @@ AgriVeda strictly separates **operational application data** from **agricultural
 
 | Store | Engine | Purpose | Persistence |
 | :--- | :--- | :--- | :--- |
-| **Application DB** | **SQLite** (`sqlite3` / `aiosqlite`) | Land profiles, crop timelines, daily tasks, chat turn logs, scan metadata logs, weather/geocode caches, alerts. | Single file (`agriveda.db`) on Render Persistent Disk (`/var/data/agriveda.db` in prod, `data/agriveda.db` local). |
-| **Knowledge Vector Store** | **Embedded ChromaDB** (`PersistentClient`) | Agricultural guide chunks + Gemini multilingual embeddings (`gemini-embedding-001`) + source/crop/topic metadata. | Directory (`data/index/` local, `/var/data/chroma` in prod), rebuildable from `knowledge/`. |
+| **Application DB** | **SQLite** (`sqlite3` / `aiosqlite`) | Anonymous sessions, crop profiles, growth schedules, daily tasks, chat messages, scan metadata, weather/suggestion/geocode caches, notifications. | Single file (`agriveda.db`) on Render Persistent Disk (`/var/data/agriveda.db` in prod, `backend/data/agriveda.db` local). |
+| **Knowledge Vector Store** | **Embedded ChromaDB** (`PersistentClient`) | Versioned agricultural guide collection (`agriveda_knowledge_v1`), `embedding_function=None` (explicit `gemini-embedding-001` vectors only), corpus checksum & source metadata. | Directory (`backend/data/chroma` local, `/var/data/chroma` in prod), strictly separated from SQLite and never seeded with fabricated data. |
 | **Lexical Retrieval Index** | **BM25** (`rank-bm25` / lightweight tokenized index) | Fast keyword matching over guide chunks alongside Chroma semantic vectors for RRF fusion. | Built/refreshed in sync with Chroma chunks from `knowledge/`. |
 
 **Why keep them separate:** SQLite excels at transactional, structured user/session queries (`SELECT`/`UPDATE` with ACID guarantees and zero operational overhead), while ChromaDB + BM25 handle high-dimensional embeddings and top-K hybrid retrieval over document chunks without bloating SQLite rows.
 
 ---
 
-## 2. SQLite Relational Schema (`agriveda.db`)
+## 2. Implemented SQLite Relational Schema (`backend/db/migrations/001_initial.sql`)
 
-```sql
-PRAGMA journal_mode = WAL;
-PRAGMA foreign_keys = ON;
+All connections enforce `PRAGMA journal_mode=WAL`, `PRAGMA foreign_keys=ON`, `PRAGMA busy_timeout=5000`, and parameterized SQL with short per-operation transactions (zero shared global cursors). Applied migrations are tracked in `schema_migrations(version, name, checksum, applied_at)`.
 
--- 1. Farmer Land Profiles (supports #Recommend soil & season persistence)
-CREATE TABLE IF NOT EXISTS land_profiles (
-    id TEXT PRIMARY KEY,              -- client UUID or "default"
-    soil_type TEXT NOT NULL DEFAULT 'black',   -- black | red | loamy
-    season TEXT NOT NULL DEFAULT 'rabi',       -- rabi | kharif | zaid
-    location_label TEXT DEFAULT 'Vijayawada',
-    lat REAL,
-    lon REAL,
-    preferred_lang TEXT NOT NULL DEFAULT 'en', -- en | te | hi
-    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
+Implemented tables in `001_initial.sql`:
+- `sessions (session_id PK, token_hash UNIQUE, preferred_lang, created_at, last_seen_at)` — opaque HMAC-SHA256 hashed anonymous browser session tokens (zero login UI, no cross-device recovery).
+- `crop_profiles (id PK, session_id FK, crop_name, variety, soil_type, growth_stage, location_label, lat, lon, is_active, created_at, updated_at, UNIQUE(session_id, crop_name))`
+- `growth_schedules (id PK, session_id FK, crop_profile_id FK, stage_key, stage_name, day_start, day_end, guidance_summary, created_at, UNIQUE(session_id, crop_profile_id, stage_key))`
+- `daily_tasks (id PK, session_id FK, crop_profile_id FK, task_date, task_key, title, subtitle, category, done, created_at, updated_at, UNIQUE(session_id, task_date, task_key))`
+- `chat_messages (id PK, session_id FK, role, headline, body, source_label, lang, used_fallback, created_at)`
+- `scan_metadata (id PK, session_id FK, crop_name, issue_type, problem_label, confidence_level, confidence_score, steps_json, lang, created_at)` — metadata only; raw photo bytes are never persisted.
+- `weather_cache (cache_key PK, lat_round, lon_round, location_label, payload_json, fetched_at, expires_at)`
+- `farming_suggestion_cache (cache_key PK, lat_round, lon_round, crop_name, lang, payload_json, fetched_at, expires_at)`
+- `geocode_cache (cache_key PK, lat_round, lon_round, location_label, fetched_at, expires_at)`
+- `notifications (id PK, session_id FK, title, body, category, is_read, created_at)`
 
--- 2. Crop Timelines (supports #Timeline growth stages)
-CREATE TABLE IF NOT EXISTS crop_timelines (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    profile_id TEXT NOT NULL REFERENCES land_profiles(id) ON DELETE CASCADE,
-    crop_name TEXT NOT NULL,
-    plot_label TEXT NOT NULL DEFAULT 'Plot 1',
-    sowing_date TEXT NOT NULL,        -- ISO YYYY-MM-DD
-    stage_index INTEGER NOT NULL DEFAULT 2,    -- 0..4 (seedling..harvest)
-    is_active INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
--- 3. Daily Tasks (supports #Timeline task checklist)
-CREATE TABLE IF NOT EXISTS daily_tasks (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    timeline_id INTEGER NOT NULL REFERENCES crop_timelines(id) ON DELETE CASCADE,
-    task_key TEXT NOT NULL,           -- e.g. "t0", "t1"
-    task_date TEXT NOT NULL,          -- ISO YYYY-MM-DD
-    title_key TEXT NOT NULL,
-    window_label TEXT NOT NULL,       -- morning | evening
-    completed INTEGER NOT NULL DEFAULT 0,
-    completed_at TEXT,
-    UNIQUE(timeline_id, task_key, task_date)
-);
-
--- 4. Chat Sessions & Messages (supports #Ask history & analytics without storing raw audio)
-CREATE TABLE IF NOT EXISTS chat_messages (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    profile_id TEXT NOT NULL DEFAULT 'default',
-    role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
-    language TEXT NOT NULL,
-    input_mode TEXT NOT NULL DEFAULT 'text',   -- text | voice
-    headline TEXT,
-    content TEXT NOT NULL,
-    grounded INTEGER NOT NULL DEFAULT 0,
-    sources_json TEXT NOT NULL DEFAULT '[]',
-    model_used TEXT,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
--- 5. Crop Scan Logs (metadata only; raw photo bytes are NEVER stored)
-CREATE TABLE IF NOT EXISTS scan_logs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    profile_id TEXT NOT NULL DEFAULT 'default',
-    language TEXT NOT NULL,
-    is_plant INTEGER NOT NULL,
-    crop TEXT,
-    issue_type TEXT NOT NULL,         -- disease | pest | nutrient | weed | healthy | unclear
-    problem TEXT NOT NULL,
-    confidence TEXT NOT NULL,
-    steps_json TEXT NOT NULL DEFAULT '[]',
-    model_used TEXT,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
--- 6. Weather Plan Cache (10-min TTL, avoids repeated Open-Meteo / LLM calls)
-CREATE TABLE IF NOT EXISTS weather_plan_cache (
-    cache_key TEXT PRIMARY KEY,       -- "{round_lat}:{round_lon}:{fallback}:{lang}"
-    payload_json TEXT NOT NULL,
-    expires_at REAL NOT NULL          -- epoch seconds
-);
-
--- 7. Reverse Geocode Cache (24h TTL, enforces Nominatim 1 req/s fairness)
-CREATE TABLE IF NOT EXISTS geocode_cache (
-    cache_key TEXT PRIMARY KEY,       -- "{round_lat}:{round_lon}:{lang}"
-    location_label TEXT NOT NULL,
-    expires_at REAL NOT NULL
-);
-
--- 8. Field Alerts / Notifications
-CREATE TABLE IF NOT EXISTS notifications (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    profile_id TEXT NOT NULL DEFAULT 'default',
-    language TEXT NOT NULL DEFAULT 'en',
-    title TEXT NOT NULL,
-    summary TEXT NOT NULL,
-    category TEXT NOT NULL DEFAULT 'weather',
-    is_read INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-```
+Every user-owned query filters explicitly on `session_id = ?` so cross-session reads or mutations fail isolation checks cleanly.
 
 ## 3. ChromaDB Collection Layout (`PersistentClient`)
-- **Collection name:** `agriveda_knowledge` (`metadata={"hnsw:space": "cosine"}`)
-- **Document:** Cleaned text chunk (`400–500` tokens, `80`-token overlap).
+- **Collection name:** `agriveda_knowledge_v1` (`embedding_function=None`, explicit vectors only)
+- **Collection Metadata Recorded at Init:** `collection_version` (`v1`), `embedding_model` (`gemini-embedding-001`), `embedding_dim` (`768`), `default_embedding_disabled` (`true`), `corpus_checksum` (`empty` initially until verified guides are ingested), `source_metadata` (`[]` initially).
+- **Document (Phase 3+ ingestion):** Cleaned verified text chunk (`400–500` tokens, `80`-token overlap).
 - **ID:** `{filename_stem}_p{page}_c{chunk_idx}`
-- **Metadata fields:**
+- **Chunk Metadata fields:**
   - `filename` (e.g. `tomato_care_guide.md`)
   - `friendly_name` (e.g. `Tomato care guide`)
   - `crop` (e.g. `tomato`, `paddy`, `chilli`, `cotton`, `general`)

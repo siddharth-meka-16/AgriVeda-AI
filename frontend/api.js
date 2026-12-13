@@ -1386,12 +1386,112 @@
     return refreshScanTexts;
   }
 
+  // 2B. MY CROP TIMELINE (#Timeline) — non-visual SQLite sync
+  function initTimelineScreen() {
+    const tlEl = document.getElementById("Timeline");
+    if (!tlEl) return null;
+
+    const titleEl = tlEl.querySelector('[data-i18n="tl_title"]');
+    const subEl = tlEl.querySelector('[data-i18n="tl_sub"]');
+    const progressRing = tlEl.querySelector(".col > div:nth-of-type(3) > div");
+    const daysEl = progressRing ? progressRing.querySelector("div > div:first-child") : null;
+    const taskRows = [...tlEl.querySelectorAll(".col > div:nth-of-type(4) > div:nth-of-type(n+2)")];
+    const stageEl = tlEl.querySelector('[data-i18n="flowering"]');
+    const stageBars = [...tlEl.querySelectorAll(".col > div:nth-of-type(5) > div:nth-of-type(2) > div > div")];
+
+    const setRingPct = (pct) => {
+      if (!progressRing || typeof pct !== "number") return;
+      const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+      progressRing.style.background = `conic-gradient(#DFF63B 0 ${clamped}%,rgba(255,255,255,.18) 0)`;
+    };
+
+    const syncTimeline = async () => {
+      const lang = currentLang();
+      try {
+        const data = await fetchJsonWithTimeout(
+          `/api/timeline?language=${encodeURIComponent(lang)}`,
+          { credentials: "same-origin" },
+          lang
+        );
+        if (data && data.has_profile && data.crop_profile) {
+          uiSet(titleEl, data.crop_profile.crop_name);
+          uiSet(subEl, data.crop_profile.plot_label || "Plot 1");
+          if (daysEl && typeof data.days_since_planting === "number") {
+            uiSet(daysEl, String(data.days_since_planting));
+          }
+          if (stageEl && data.stage_label) {
+            uiSet(stageEl, data.stage_label);
+          }
+          if (typeof data.stage_index === "number") {
+            stageBars.forEach((bar, idx) => {
+              bar.style.background = idx <= data.stage_index ? "#DFF63B" : "rgba(255,255,255,.2)";
+            });
+          }
+          setRingPct(data.progress_pct);
+        }
+        if (data && Array.isArray(data.tasks) && data.tasks.length > 0) {
+          taskRows.forEach((row, rIdx) => {
+            const serverTask = data.tasks.find((t) => t.task_key === `t${rIdx}`) || data.tasks[rIdx];
+            if (!serverTask) return;
+            if (data.has_profile) {
+              const titleNode = row.querySelector(".task-title") || row.children[1]?.children[0];
+              const subNode = row.children[1]?.children[1];
+              uiSet(titleNode, serverTask.title);
+              uiSet(subNode, serverTask.subtitle);
+            }
+            const done = Boolean(serverTask.done);
+            row.classList.toggle("task-done", done);
+            row.setAttribute("aria-pressed", done ? "true" : "false");
+          });
+        }
+      } catch (err) {
+        if (err && err.isNoBackend) return;
+      }
+    };
+
+    taskRows.forEach((row, rIdx) => {
+      const sendToggle = () => {
+        setTimeout(async () => {
+          const done = row.classList.contains("task-done");
+          try {
+            const res = await fetchJsonWithTimeout(
+              "/api/tasks/toggle",
+              {
+                method: "POST",
+                credentials: "same-origin",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  task_key: `t${rIdx}`,
+                  done,
+                  language: currentLang(),
+                }),
+              },
+              currentLang()
+            );
+            if (res && typeof res.progress_pct === "number") {
+              setRingPct(res.progress_pct);
+            }
+          } catch (_) {}
+        }, 0);
+      };
+      row.addEventListener("click", sendToggle);
+      row.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") sendToggle();
+      });
+    });
+
+    syncTimeline();
+    return syncTimeline;
+  }
+
   const refreshMainPlan = initMainScreen();
+  const refreshTimeline = initTimelineScreen();
   const refreshAskTexts = initAskScreen();
   const refreshScanTexts = initScanScreen();
 
   document.addEventListener("langchange", () => {
     if (typeof refreshMainPlan === "function") refreshMainPlan();
+    if (typeof refreshTimeline === "function") refreshTimeline();
     if (typeof refreshAskTexts === "function") refreshAskTexts();
     if (typeof refreshScanTexts === "function") refreshScanTexts();
   });

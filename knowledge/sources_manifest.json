@@ -1,0 +1,238 @@
+{
+  "manifest_version": "v1",
+  "priority_crops": ["tomato", "paddy", "chilli", "cotton", "maize", "groundnut"],
+  "sources": [
+    {
+      "source_id": "ppqs_tomato_ipm",
+      "title": "AESA based IPM Package for Tomato",
+      "friendly_name": "PPQS tomato IPM guide",
+      "institution": "PPQS",
+      "crop": "tomato",
+      "region": "All India",
+      "topic": "pest_disease_management",
+      "language": "en",
+      "format": "pdf",
+      "url": "https://ppqs.gov.in/sites/default/files/tomato.pdf",
+      "publication_date": null
+    },
+    {
+      "source_id": "tnau_tomato_irrigation",
+      "title": "Tomato Irrigation Management",
+      "friendly_name": "TNAU tomato irrigation guide",
+      "institution": "TNAU Agritech",
+      "crop": "tomato",
+      "region": "Tamil Nadu",
+      "topic": "irrigation",
+      "language": "en",
+      "format": "html",
+      "url": "https://agritech.tnau.ac.in/horticulture/horti_vegetables_tomato_irrigation.html",
+      "publication_date": null
+    },
+    {
+      "source_id": "tnau_tomato_diseases",
+      "title": "Diseases of Tomato",
+      "friendly_name": "TNAU tomato disease guide",
+      "institution": "TNAU Agritech",
+      "crop": "tomato",
+      "region": "Tamil Nadu",
+      "topic": "disease_management",
+      "language": "en",
+      "format": "html",
+      "url": "https://agritech.tnau.ac.in/crop_protection/crop_prot_crop%20diseases_veg_tomato.html",
+      "publication_date": null
+    },
+    {
+      "source_id": "ppqs_rice_ipm",
+      "title": "AESA based IPM Package for Rice",
+      "friendly_name": "PPQS paddy IPM guide",
+      "institution": "PPQS",
+      "crop": "paddy",
+      "region": "All India",
+      "topic": "pest_disease_management",
+      "language": "en",
+      "format": "pdf",
+      "url": "https://ppqs.gov.in/sites/default/files/rice.pdf",
+      "publication_date": null
+    },
+    {
+      "source_id": "tnau_rice_production",
+      "title": "Rice Crop Production Guide",
+      "friendly_name": "TNAU paddy cultivation guide",
+      "institution": "TNAU Agritech",
+      "crop": "paddy",
+      "region": "Tamil Nadu",
+      "topic": "cultivation_nutrient_water",
+      "language": "en",
+      "format": "html",
+      "url": "https://agritech.tnau.ac.in/agriculture/agri_cropproduction_cereals_rice.html",
+      "publication_date": null
+    },
+    {
+      "source_id": "tnau_rice_protection",
+      "title": "Crop Protection for Rice",
+      "friendly_name": "TNAU paddy plant protection guide",
+      "institution": "TNAU Agritech",
+      "crop": "paddy",
+      "region": "Tamil Nadu",
+      "topic": "pest_disease_management",
+      "language": "en",
+      "format": "html",
+      "url": "https://agritech.tnau.ac.in/agriculture/crop_prot_rice%20crop.html",
+      "publication_date": null
+    },
+    {
+      "source_id": "tnau_chilli_cultivation",
+      "title": "Chilli Cultural Practices",
+      "friendly_name": "TNAU chilli cultivation guide",
+      "institution": "TNAU Agritech",
+      "crop": "chilli",
+      "region": "Tamil Nadu",
+      "topic": "cultivation_nutrient",
+      "language": "en",
+      "format": "html",
+      "url": "https://agritech.tnau.ac.in/horticulture/horti_vegetables_chili_culture_practise.html",
+      "publication_date": null
+    },
+    {
+      "source_id": "tnau_chilli_diseases",
+      "title": "Diseases of Chilli",
+      "friendly_name": "TNAU chilli disease guide",
+      "institution": "TNAU Agritech",
+      "crop": "chilli",
+      "region": "Tamil Nadu",
+      "topic": "disease_management",
+      "language": "en",
+      "format": "html",
+      "url": "https://agritech.tnau.ac.in/crop_protection/crop_prot_crop%20diseases_veg_chilli.html",
+      "publication_date": null
+    },
+    {
+      "source_id": "ppqs_cotton_ipm",
+      "title": "AESA based IPM Package for Cotton",
+      "friendly_name": "PPQS cotton IPM guide",
+      "institution": "PPQS",
+      "crop": "cotton",
+      "region": "All India",
+      "topic": "pest_disease_management",
+      "language": "en",
+      "format": "pdf",
+      "url": "https://ppqs.gov.in/sites/default/files/cotton.pdf",
+      "publication_date": null
+    },
+    {
+      "source_id": "tnau_cotton_irrigation",
+      "title": "Irrigation Management for Cotton",
+      "friendly_name": "TNAU cotton irrigation guide",
+      "institution": "TNAU Agritech",
+      "crop": "cotton",
+      "region": "Tamil Nadu",
+      "topic": "irrigation",
+      "language": "en",
+      "format": "html",
+      "url": "https://agritech.tnau.ac.in/agriculture/agri_cropproduction_irrigation_cotton.html",
+      "publication_date": null
+    },
+    {
+      "source_id": "tnau_cotton_protection",
+      "title": "Crop Protection for Cotton",
+      "friendly_name": "TNAU cotton plant protection guide",
+      "institution": "TNAU Agritech",
+      "crop": "cotton",
+      "region": "Tamil Nadu",
+      "topic": "pest_disease_management",
+      "language": "en",
+      "format": "html",
+      "url": "https://agritech.tnau.ac.in/agriculture/crop_prot_cotton.html",
+      "publication_date": null
+    },
+    {
+      "source_id": "ppqs_maize_ipm",
+      "title": "AESA based IPM Package for Maize",
+      "friendly_name": "PPQS maize IPM guide",
+      "institution": "PPQS",
+      "crop": "maize",
+      "region": "All India",
+      "topic": "pest_disease_management",
+      "language": "en",
+      "format": "pdf",
+      "url": "https://ppqs.gov.in/sites/default/files/maize.pdf",
+      "publication_date": null
+    },
+    {
+      "source_id": "ppqs_groundnut_ipm",
+      "title": "AESA based IPM Package for Groundnut",
+      "friendly_name": "PPQS groundnut IPM guide",
+      "institution": "PPQS",
+      "crop": "groundnut",
+      "region": "All India",
+      "topic": "pest_disease_management",
+      "language": "en",
+      "format": "pdf",
+      "url": "https://ppqs.gov.in/sites/default/files/groundnut.pdf",
+      "publication_date": null
+    },
+    {
+      "source_id": "tnau_irrigation_critical_stages",
+      "title": "Critical Stages of Field Crops for Irrigation",
+      "friendly_name": "TNAU irrigation stages guide",
+      "institution": "TNAU Agritech",
+      "crop": "general",
+      "region": "Tamil Nadu",
+      "topic": "irrigation",
+      "language": "en",
+      "format": "html",
+      "url": "https://agritech.tnau.ac.in/agriculture/agri_irrigationmgt_criticalstage.html",
+      "publication_date": null
+    },
+    {
+      "source_id": "tnau_nutrient_management",
+      "title": "Nutrient and Fertilizer Management",
+      "friendly_name": "TNAU nutrient management guide",
+      "institution": "TNAU Agritech",
+      "crop": "general",
+      "region": "Tamil Nadu",
+      "topic": "fertilizer_nutrient",
+      "language": "en",
+      "format": "html",
+      "url": "https://agritech.tnau.ac.in/agriculture/agri_nutrientmgt.html",
+      "publication_date": null
+    }
+  ],
+  "missing_or_inaccessible": [
+    {
+      "institution": "PPQS",
+      "crop": "chilli",
+      "url": "https://ppqs.gov.in/ipm-package/spices",
+      "status": "missing_on_portal",
+      "reason": "Checked PPQS Spices and Vegetables IPM index pages; no chilli.pdf is published there."
+    },
+    {
+      "institution": "TNAU Agritech",
+      "crop": "maize",
+      "url": "https://agritech.tnau.ac.in/agriculture/agri_seasonandvarieties_maize.html",
+      "status": "http_404",
+      "reason": "Direct probe returned HTTP 404 Not Found."
+    },
+    {
+      "institution": "TNAU Agritech",
+      "crop": "groundnut",
+      "url": "https://agritech.tnau.ac.in/agriculture/agri_seasonandvarieties_groundnut.html",
+      "status": "http_404",
+      "reason": "Direct probe returned HTTP 404 Not Found."
+    },
+    {
+      "institution": "ANGRAU",
+      "crop": "multi",
+      "url": "https://angrau.ac.in/",
+      "status": "inaccessible_direct_pdf",
+      "reason": "Vyavasaya Panchangam is referenced via interactive flipbook viewer rather than a direct downloadable canonical PDF on angrau.ac.in."
+    },
+    {
+      "institution": "PPQS / ANGRAU",
+      "crop": "multi",
+      "url": "https://ppqs.gov.in/hi/ipm-package/cereals",
+      "status": "no_native_hindi_telugu_pdfs",
+      "reason": "PPQS Hindi portal links to English PDFs (rice.pdf, maize.pdf); native Telugu and Hindi official PDFs remain pending curation."
+    }
+  ]
+}

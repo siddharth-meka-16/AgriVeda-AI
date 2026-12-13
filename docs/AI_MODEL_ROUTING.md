@@ -4,10 +4,10 @@
 
 | Task | Primary Model | Fallback / Secondary | Output Format | Timeout |
 | :--- | :--- | :--- | :--- | :---: |
-| **Chat Advisory (`POST /api/chat`)** | Google **Gemini Flash-Lite** | Groq **GPT-OSS 20B** | Strict JSON (`intent`, `used_guide`, `headline`, `answer`) | `15 s` |
-| **Weather Plan Actions (`GET /api/plan`)** | Google **Gemini Flash-Lite** | Groq **GPT-OSS 20B** (or deterministic safe generic checklist only on hard total failure? No — return clean HTTP `502/504` per no-fake-data rule) | Strict JSON (`actions[3]`) | `15 s` |
-| **Crop/Leaf Vision Scan (`POST /api/scan`)** | Google **Gemini Flash-Lite** (multimodal) | Graceful HTTP `502`/`504` localized error (no text-only guess on images) | Strict JSON (`is_plant`, `crop`, `issue_type`, `problem`, `confidence`, `steps`, `not_sure`) | `20 s` |
-| **Multilingual Embeddings** | Google **Gemini Embeddings** (`gemini-embedding-001`) | Cached index on disk (`PersistentClient`) | Float vector | `15 s` |
+| **Chat Advisory (`POST /api/chat`)** | Google **Gemini 3.5 Flash-Lite** (`gemini-3.5-flash-lite`) | Groq **GPT-OSS 20B** (`openai/gpt-oss-20b`) | Strict JSON (`headline`, `answer`, `used_guide`, `cited_sources`) | `15 s` |
+| **Weather Plan Actions (`GET /api/plan`)** | Deterministic rules + optional **Gemini 3.5 Flash-Lite** (cached 15 min) | Localized verified agronomic rules | Strict JSON (`actions[3]`) | `15 s` |
+| **Crop/Leaf Vision Scan (`POST /api/scan`)** | Google **Gemini 3.5 Flash-Lite** (multimodal) | Graceful HTTP `502`/`503`/`504` localized error (no text-only guess on images) | Strict JSON (`is_plant`, `is_plant_leaf`, `crop`, `issue_type`, `problem`, `confidence`, `steps`, `not_sure`) | `20 s` |
+| **Multilingual Embeddings** | Google **Gemini Embeddings** (`gemini-embedding-2`) | Cached index (`PersistentClient`) + Okapi BM25 fallback | Float vector (`768` dim) | `15 s` |
 | **Voice Transcription (`POST /api/transcribe`)** | Groq **Whisper Large V3 Turbo** | Groq **Whisper Large V3** (accuracy fallback) | JSON (`text`, `language`, `segments`) | `15 s` |
 | **Text-to-Speech (TTS)** | **Browser Web Speech API** (`window.speechSynthesis`) | Silent text fallback (always readable in chat bubble) | Audio on device | Client |
 

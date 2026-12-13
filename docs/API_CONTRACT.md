@@ -124,6 +124,7 @@ All endpoints currently wired inside [`frontend/api.js`](../frontend/api.js) plu
 - **Frontend Mapping (`api.js`):**
   - Unclear trigger: `issue_type === "unclear" || is_plant === false || is_plant_leaf === false || Boolean(not_sure)` -> hides `#scan-type`, displays `"Please photo a single plant leaf in daylight"`, hides `#scan-step-2`.
   - Clear result: sets `#scan-type` via `AgriUI.t("t_" + issue_type)`, `#scan-crop`, `#scan-problem` (`<= 4` words), `#scan-confidence-label` via `AgriUI.t("conf_" + confidence)`, bar width (`85%`/`55%`/`25%`), and `#scan-step-1/2` (`<= 8` words each).
+- **Documented Confidence Indicator Limitation (No UI Change):** The locked `#scan-confidence-bar` component in `frontend/api.js` renders fixed decorative CSS widths (`85%` / `55%` / `25%` / `20%`) mapped from qualitative strings (`"high" | "medium" | "low"`). The backend strictly supplies qualitative uncertainty bands (`not_sure=true`, `"low"` when uncertain/corrupt/unclear) and stores `confidence_score=0.0` in SQLite `scan_metadata` rather than fabricating statistical percentages or redesigning the UI bar.
 
 ---
 
@@ -132,5 +133,5 @@ All endpoints currently wired inside [`frontend/api.js`](../frontend/api.js) plu
 | Feature | Proposed Endpoint | Notes / Conflicts |
 | :--- | :--- | :--- |
 | **Crops For You (`#Recommend`)** | `GET /api/recommend?soil=black&season=rabi&language=en` | Currently uses hardcoded `CROP_SETS` in `ui.js`. Connecting requires non-visual wiring in `ui.js` or `api.js` without changing `Recommend` DOM structure. |
-| **My Crop Timeline (`#Timeline`)** | `GET /api/timeline?crop=tomato&plot=1&language=en`, `POST /api/tasks/toggle` | Currently hardcoded `"My tomato crop"` + `46` days + `localStorage` tasks (`t0`, `t1`). |
+| **My Crop Timeline (`#Timeline`)** | `GET /api/timeline?language=en`, `POST /api/crop`, `POST /api/tasks/toggle` | **Implemented (Phase 3):** Computes deterministic days/stage (`Asia/Kolkata`) and persists tasks in SQLite `daily_tasks`; returns `has_profile: false` until a real crop profile is supplied (documented limitation: locked `#Timeline` UI has no crop creation form). |
 | **Notifications (`Alerts`)** | `GET /api/alerts?language=en&lat=...&lon=...` | Currently uses hardcoded `ALERTS` in `ui.js` (`3` items). |

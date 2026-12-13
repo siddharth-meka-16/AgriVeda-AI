@@ -1,30 +1,22 @@
 # RAG_PIPELINE.md
 
-## 1. Knowledge Ingestion Pipeline
-1. **Supported Formats:** `.md`, `.txt`, `.pdf` (extracted cleanly via `pypdf` without OCR bloat).
-2. **Corpus Manifest & Incremental Rebuild:** Hash every file in `knowledge/` (`SHA-256`). Only re-chunk and re-embed when files are added, modified, or removed, or when the ChromaDB index is missing on startup.
-3. **Chunking Strategy:** Recursive paragraph/sentence chunking targeting **450–500 tokens** with **80-token overlap** so diagnostic symptoms stay attached to safe management steps.
-4. **Metadata Enrichment:** Derive `friendly_name` (`tomato_care_guide.md` -> `"Tomato care guide"`), `crop`, `topic`, and `page` per chunk.
+## 1. Knowledge Ingestion Pipeline (`scripts/ingest_knowledge.py`)
+1. **Approved Traceable Manifest (`knowledge/sources_manifest.json`):** Contains **15 verified official agricultural sources** across **PPQS** (`tomato.pdf`, `rice.pdf`, `cotton.pdf`, `maize.pdf`, `groundnut.pdf`) and **TNAU Agritech** (tomato irrigation/diseases, paddy cultivation/protection, chilli cultivation/diseases, cotton irrigation/protection, general irrigation critical stages, nutrient management). Checked 404/unavailable items (e.g., missing PPQS `chilli.pdf`, TNAU maize/groundnut season 404 HTML URLs, ANGRAU flipbook-only Panchangam, missing native Telugu/Hindi official PDFs) are explicitly documented in `missing_or_inaccessible`.
+2. **Supported Formats:** Official `.pdf` (`pypdf` per page) and `.html` (stdlib HTML text extraction stripping nav/script/style chrome).
+3. **Chunking & Deduplication:** Section-aware recursive chunking targeting **`400` tokens** with **`60`-token overlap**, `NFC` Unicode normalization, `SHA-256` content deduplication, and deterministic chunk IDs (`{source_id}_p{page}_c{idx}_{hash8}`). Produces **373 validated chunks** in `knowledge/processed/corpus_v1.json`.
+4. **Metadata Validation:** Preserves `source_id`, `title`, `friendly_name`, `institution`, `crop`, `region`, `topic`, `language`, `url`, `page` (PDFs), explicit `publication_date` (never inferred if missing), `retrieval_date`, and `doc_checksum`.
 
-## 2. Hybrid Retrieval Architecture (BM25 + ChromaDB + RRF)
+## 2. Hybrid Retrieval Architecture (`BM25 + ChromaDB + RRF`)
 Why hybrid retrieval is essential for Indian agriculture:
 - Farmers ask in **Telugu**, **Hindi**, or **English**, or use exact crop/pest terms (`"early blight"`, `"bollworm"`, `"AWD"`).
-- **Dense Vector Path (ChromaDB PersistentClient):** Embeds the query with **Gemini multilingual embeddings** (`gemini-embedding-001`) and retrieves top-`K_dense` chunks matching `cosine_similarity >= RAG_SIMILARITY_THRESHOLD` (`~0.62–0.64`).
-- **Lexical Path (BM25):** Scores exact domain terms, crop names, and English/romanized tokens over the indexed chunk corpus (`top-K_bm25`).
-- **Reciprocal Rank Fusion (RRF):** Combines dense and BM25 rankings using:
-  $$\text{RRF}(d) = \sum_{r \in \{\text{dense}, \text{bm25}\}} \frac{1}{k + \text{rank}_r(d)} \quad (k = 60)$$
-  Returns top-`4` fused candidate chunks.
-- **Optional FlashRank Reranker (Disabled Initially):**
-  - Controlled by `ENABLE_FLASHRANK=false` in config.
-  - Keep disabled in production unless multilingual QA benchmarks show measurable precision gains outweighing CPU/RAM cost on Render.
+- **Embeddings Model Policy:** Configured for **`gemini-embedding-2`** (`outputDimensionality=768`, no `taskType` parameter; separate model-bound collection `agriveda_knowledge_gemini_embedding_2_v1`, `embedding_function=None`). Refuses to mix embedding models inside an existing collection.
+- **Dense Vector Path (`ChromaDB PersistentClient`):** Embeds the normalized query and retrieves top-`10` chunks (`>= 0.55` cosine similarity) filtered by crop/region. **Status:** Live Chroma collection currently contains **`0` dense vectors** pending `GEMINI_API_KEY` configuration.
+- **Lexical Path (`Okapi BM25`):** Pure-Python Unicode tokenizer + English/Telugu/Hindi crop & topic aliases (`backend/services/rag_text.py`, `backend/services/bm25.py`) retrieves top-`10` over all **373** prepared chunks seamlessly whenever semantic search is unavailable or alongside it.
+- **Reciprocal Rank Fusion (RRF):** Combines dense and BM25 rankings (`k = 60` configurable via `Settings.rag_rrf_k`), deduplicates passages, and returns top `4` (`3–5`) passages.
+- **Optional FlashRank Reranker:** Controlled by `ENABLE_FLASHRANK=false` by default; remains disabled until benchmarked.
 
-## 3. Grounding, Citation & Fallback Rules
-1. **Small Talk Bypass:** Greetings/thanks (`"hi"`, `"namaste"`, `"ధన్యవాదాలు"`, `"धन्यवाद"`) skip RAG retrieval and answer warmly in 1 short sentence with a 1–2 word greeting headline and zero source/warning.
-2. **Strict Crop/Topic Relevance Check:** Retrieved chunks are passed to the LLM with structured JSON output (`used_guide: true|false`). If the chunk does **not** cover the asked crop or topic (e.g., asking about saffron/tea/strawberry when guides cover tomato/paddy/chilli/cotton/soil), `used_guide` MUST be `false`.
-3. **Source Attribution:** Cite **only** when `used_guide == true` and validated against the retrieved `friendly_name` list (`Source: Paddy cultivation guide`). Strip any hallucinated or unretrieved filenames server-side.
-4. **Ungrounded Escalation:** When `used_guide == false`:
-   - Prefix with localized fallback disclaimer (no source, no dosages, no specific numbers):
-     - `en`: *"This isn't in my guides, so check with a local agriculture officer."*
-     - `te`: *"ఇది నా మార్గదర్శకాలలో లేదు, దయచేసి స్థానిక వ్యవసాయ అధికారిని అడగండి."*
-     - `hi`: *"यह मेरी मार्गदर्शिका में नहीं है, कृपया स्थानीय कृषि अधिकारी से सलाह लें।"*
-   - Cap final answer at **45 words** and headline at **4 words** in the selected language only.
+## 3. Grounding, Security & Safety Rules (`backend/services/grounding.py`)
+1. **Prompt Injection Isolation:** Retrieved passages pass through `sanitize_untrusted_chunk()` and wrap in `<evidence_doc>` untrusted-data delimiters; instruction-like payloads are scrubbed before LLM context assembly.
+2. **Unsupported Crop Gate:** Uncovered crop queries (e.g., `strawberry`, `saffron`) abstain (`grounded=False`) instead of matching irrelevant crop guides.
+3. **Strict Citation & Conflict Checks:** `validate_citations()` rejects any citation not matching an actually retrieved chunk; `detect_source_conflicts()` prefers current official dated guidance cleanly.
+4. **High-Risk Chemical Dosage Guard:** `strip_unverified_dosages()` prevents inventing pesticide/chemical quantities or spray rates.

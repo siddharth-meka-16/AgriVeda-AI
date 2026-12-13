@@ -1,26 +1,24 @@
 # PROGRESS.md
 
 ## Current Phase
-- **Phase:** Phase 0 — Project Analysis, Documentation & Frontend Protection (**Complete**)
+- **Phase:** Phase 4 — GenAI Chat & Multimodal Crop Scan (**Complete**)
 - **Branch:** `backend-design` (branched from `main` `5b047d8`)
 
-## Completed Work
-1. Audited every file in `frontend/` (`index.html`, `style.css`, `script.js`, `ui.js`, `api.js`, `README.md`, `assets/*`).
-2. Mapped every UI control and interaction to its backing JS handler and target API contract (`docs/FEATURE_INVENTORY.md`, `docs/API_CONTRACT.md`).
-3. Recorded baseline `SHA-256` hashes for all 9 frontend files (`docs/FRONTEND_LOCK.md`).
-4. Captured 6 baseline mobile screenshots (`main_390x844.png`, `main_360x800.png`, `timeline_390x844.png`, `recommend_390x844.png`, `scan_390x844.png`, `ask_390x844.png`) using headless Chrome (`Playwright 1.65.3`) with `0` page errors (`Page errors: []`), and visually verified screenshots.
-5. Created 5 deterministic JSON fixtures in `docs/fixtures/` for frontend regression testing.
-6. Authored `AGENTS.md`, `README.md`, and all 16 architecture/pipeline/planning markdown files in `docs/`.
+## Completed Work (Phases 0–4)
+1. **Phase 0 Complete (`6548f53`):** Deep audit, baseline screenshots, deterministic fixtures, docs, and locked frontend hashes.
+2. **Phase 1 Complete:** FastAPI foundation, `Settings`, SQLite WAL + migrations (`001`), embedded ChromaDB (`embedding_function=None`), anonymous session isolation, `/api/health`, `/api/ready`, `/api/session`.
+3. **Phase 2 Complete:** 15 official PPQS + TNAU documents ingested into 373 chunks (`corpus_v1.json`) and indexed in `agriveda_knowledge_gemini_embedding_2_v1` (`373/373` `gemini-embedding-2` vectors), BM25 + RRF (`k=60`), grounding/injection/dosage safety filters, and multilingual `eval_rag`.
+4. **Phase 3 Complete:** Async Open-Meteo + cached Nominatim (`Asia/Kolkata`, 15-min/24h caches, `stale_fallback` timestamping), cached 3-card suggestions, crop lifecycle & idempotent task toggles (`002_crop_lifecycle_and_tasks.sql`), and minimal `#Timeline` sync in `frontend/api.js`.
+5. **Phase 4 Router, Chat & Crop Scan (`backend/services/ai_router.py`, `chat_service.py`, `scan_service.py`, `routes/chat.py`, `routes/scan.py`):**
+   - Verified `gemini-3.5-flash-lite` in live Gemini model catalogue & text/vision smoke test (`200 OK`) AND verified `openai/gpt-oss-20b`, `whisper-large-v3-turbo`, `whisper-large-v3` in live Groq catalogue (`200 OK`) plus live `openai/gpt-oss-20b` fallback routing (`used_fallback: True`).
+   - Built deterministic `AIRouter` with bounded retries, clamped `Retry-After`, safety-block non-bypass (`SafetyBlockedError`), per-provider circuit breakers, and zero text-fallback on images.
+   - Built 13-step grounded Chat (`POST /api/chat`) supporting `en`/`te`/`hi`, greeting bypass, session conversation history, relevant weather/crop/scan context, strict citation validation, dosage stripping, `<= 4` / `<= 45` word caps, and RAG/unavailable fallbacks.
+   - Built multimodal Crop Scan (`POST /api/scan`) with in-memory Pillow EXIF stripping & `<= 1024px` resizing (`413` >5 MB, `400` corrupt/undersized), RAG management enrichment, unclear/non-leaf handling, isolated session Ask-about-photo context, and documented `#scan-confidence-bar` qualitative band vs CSS width behavior without altering locked UI.
 
-## Verification & Test Results (Phase 0)
-- `Get-FileHash -Algorithm SHA256` computed cleanly for all 9 files in `frontend/`.
-- Playwright + headless Chrome (`C:/Program Files/Google/Chrome/Application/chrome.exe`) rendered all 5 screens cleanly at `390×844` and `#Main` at `360×800` with `Page errors: []` and HTTP `200` for all frontend HTML/CSS/JS/image assets (expected `404` on `/api/plan` in static preview mode).
-
-## Key Integration Conflicts & Architectural Findings
-1. **Unbacked UI Features (`Recommend`, `Timeline`, `Notifications`):** These 3 features work interactively today using hardcoded data in `frontend/ui.js` (`CROP_SETS`, `ALERTS`) and `localStorage` (`agriveda.land`, `agriveda.tasks`), with zero API calls in `frontend/api.js`. Connecting them to SQLite/API in Phase 7 will require adding non-visual `fetch()` wiring in `api.js`/`ui.js` while leaving `index.html`, `style.css`, and `assets/` untouched.
-2. **Gemini vs Groq Routing Inversion From Earlier Prototype:** Earlier removed backend used Groq `gpt-oss-120b` primary for chat/plan; per Phase 0 Step 3, new backend will use **Gemini Flash-Lite** as primary for both Chat and Vision Scan, and **Groq GPT-OSS 20B** as text fallback, plus **Whisper Large V3 Turbo** primary -> **Whisper Large V3** accuracy fallback.
-3. **Ephemeral vs Persistent Storage on Render:** SQLite (`agriveda.db`) and embedded ChromaDB (`PersistentClient`) require a mounted Render Persistent Disk (`/var/data`), plus single-worker Uvicorn (`--workers 1`) to avoid SQLite/Chroma lock contention.
-4. **Mobile Voice Testing Origin:** `getUserMedia` / `MediaRecorder` require `localhost` (`adb reverse`) or HTTPS (Vercel/Render); plain LAN HTTP URLs disable browser mic capture.
+## Verification & Test Results (Phase 4)
+- `.\venv\Scripts\python.exe -m pytest -v`: verified after final Phase 4 edits (`28 passed, 0 failed`).
+- Live Playwright E2E check against `http://127.0.0.1:8000/`: verified `#Ask` greeting/crop chat & `#Scan` image upload -> step -> `"Ask about this photo"` with `0` console/page errors.
+- Frontend SHA-256 lock check vs `docs/FRONTEND_LOCK.md`: all 9 files unchanged (`checked_files: 9 mismatches: []`).
 
 ## Exact Next Task
-- Start **Phase 1**: Set up `.gitignore`, `.env.example`, `requirements.txt`, `backend/config.py`, `backend/db/sqlite.py`, `backend/main.py` (`GET /api/health` + rate limiter + static `frontend/` mount), and Phase 1 `pytest` tests — only after user approves starting Phase 1.
+- Begin **Phase 5/6 — Voice Transcription (`POST /api/transcribe`)** (once `GROQ_API_KEY` is provided in `.env`) and Final QA/Deployment when requested.
