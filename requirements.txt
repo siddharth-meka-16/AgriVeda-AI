@@ -12,3 +12,4 @@ pillow==12.1.1
 python-dotenv==1.0.1
 python-multipart==0.0.34
 pypdf==6.21.4
+edge-tts==7.4.2

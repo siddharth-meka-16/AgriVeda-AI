@@ -9,6 +9,7 @@ import httpx
 
 from backend.config import Settings
 from backend.security import sanitize_log_text
+from backend.services.resilience import parse_retry_after
 
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
 
@@ -17,13 +18,7 @@ _SAFETY_FINISH_REASONS = frozenset({"SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST",
 
 
 def _parse_retry_after(headers: httpx.Headers) -> float | None:
-    raw = headers.get("Retry-After")
-    if not raw:
-        return None
-    try:
-        return max(0.0, float(raw.strip()))
-    except ValueError:
-        return None
+    return parse_retry_after(headers.get("Retry-After"))
 
 
 class ProviderAdapterError(RuntimeError):
@@ -156,6 +151,7 @@ class GeminiAdapter:
         prompt: str,
         system_instruction: str | None = None,
         temperature: float = 0.2,
+        timeout: float | None = None,
     ) -> str:
         """Generate text using ``settings.gemini_flash_lite_model``."""
         payload: dict[str, Any] = {
@@ -168,7 +164,7 @@ class GeminiAdapter:
         data = await self._post_json(
             f"/models/{self.settings.gemini_flash_lite_model}:generateContent",
             payload,
-            timeout=self.settings.request_timeout_seconds,
+            timeout=timeout if timeout is not None else self.settings.request_timeout_seconds,
         )
         return self._extract_candidate_text(data, "text")
 
@@ -178,6 +174,7 @@ class GeminiAdapter:
         mime_type: str,
         prompt: str,
         system_instruction: str | None = None,
+        timeout: float | None = None,
     ) -> str:
         """Analyze an in-memory leaf/crop image using ``settings.gemini_vision_model``."""
         b64_image = base64.b64encode(image_bytes).decode("ascii")
@@ -199,7 +196,7 @@ class GeminiAdapter:
         data = await self._post_json(
             f"/models/{self.settings.gemini_vision_model}:generateContent",
             payload,
-            timeout=self.settings.scan_timeout_seconds,
+            timeout=timeout if timeout is not None else self.settings.scan_timeout_seconds,
         )
         return self._extract_candidate_text(data, "vision")
 
@@ -217,14 +214,17 @@ class GeminiAdapter:
         return payload
 
     async def embed_text(
-        self, text: str, task_type: str | None = "RETRIEVAL_QUERY"
+        self,
+        text: str,
+        task_type: str | None = "RETRIEVAL_QUERY",
+        timeout: float | None = None,
     ) -> list[float]:
         """Compute explicit embedding vector using ``settings.gemini_embed_model``."""
         payload = self._build_embed_payload(text, task_type=task_type)
         data = await self._post_json(
             f"/models/{self.settings.gemini_embed_model}:embedContent",
             payload,
-            timeout=self.settings.request_timeout_seconds,
+            timeout=timeout if timeout is not None else self.settings.request_timeout_seconds,
         )
         values = ((data.get("embedding") or {}).get("values")) or []
         vector = [float(v) for v in values]

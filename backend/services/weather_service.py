@@ -16,6 +16,7 @@ import httpx
 from backend.config import Settings
 from backend.db.sqlite import SQLiteRepository
 from backend.schemas.phase3 import WeatherFreshnessMeta, WeatherMetrics
+from backend.services.resilience import InFlightDeduplicator, RequestDeadline, parse_retry_after
 
 WMO_LABELS: dict[int, dict[str, str]] = {
     0: {"en": "Clear sky", "te": "నిర్మలమైన ఆకాశం", "hi": "साफ आसमान"},
@@ -114,6 +115,7 @@ class WeatherService:
         self._external_client = client
         self._nominatim_lock = asyncio.Lock()
         self._last_nominatim_call: float = 0.0
+        self._weather_inflight = InFlightDeduplicator(ttl_seconds=0.0)
 
     def local_now(self) -> datetime:
         return datetime.now(ZoneInfo(self.settings.default_timezone))
@@ -273,7 +275,40 @@ class WeatherService:
             except (ValueError, json.JSONDecodeError, KeyError):
                 pass
 
-        # Cache miss or expired -> call Open-Meteo asynchronously
+        # Cache miss or expired -> coalesce identical grid fetches & bounded 1x jitter retry
+        grid_key = InFlightDeduplicator.build_key(cache_key, lang_code)
+        return await self._weather_inflight.run(
+            grid_key,
+            lambda: self._fetch_open_meteo_with_fallback(
+                eff_lat=eff_lat,
+                eff_lon=eff_lon,
+                lat_r=lat_r,
+                lon_r=lon_r,
+                is_fallback=is_fallback,
+                cache_key=cache_key,
+                location_label=location_label,
+                lang_code=lang_code,
+                cached=cached,
+                now_utc=now_utc,
+                local_dt=local_dt,
+            ),
+        )
+
+    async def _fetch_open_meteo_with_fallback(
+        self,
+        *,
+        eff_lat: float,
+        eff_lon: float,
+        lat_r: float,
+        lon_r: float,
+        is_fallback: bool,
+        cache_key: str,
+        location_label: str,
+        lang_code: str,
+        cached: dict[str, Any] | None,
+        now_utc: datetime,
+        local_dt: datetime,
+    ) -> WeatherResult:
         params: dict[str, Any] = {
             "latitude": f"{eff_lat:.4f}",
             "longitude": f"{eff_lon:.4f}",
@@ -287,13 +322,45 @@ class WeatherService:
         if om_key:
             params["apikey"] = om_key
 
+        deadline = RequestDeadline(self.settings.open_meteo_timeout_seconds)
+        data: dict[str, Any] | None = None
+        last_exc: Exception | None = None
+
+        for attempt in range(2):
+            try:
+                per_timeout = deadline.remaining(cap=self.settings.open_meteo_timeout_seconds)
+                data = await self._get_json(
+                    self.settings.open_meteo_base_url,
+                    params=params,
+                    headers={"Accept": "application/json"},
+                    timeout=per_timeout,
+                )
+                break
+            except httpx.HTTPStatusError as exc:
+                last_exc = exc
+                status = exc.response.status_code
+                if status in (429, 500, 502, 503, 504) and attempt == 0 and deadline.has_time(0.8):
+                    retry_after = parse_retry_after(exc.response.headers.get("Retry-After"))
+                    await deadline.sleep_backoff(0, max_wait_seconds=1.5, retry_after=retry_after)
+                    continue
+                break
+            except (httpx.TimeoutException, TimeoutError, httpx.HTTPError) as exc:
+                last_exc = exc
+                if attempt == 0 and deadline.has_time(0.8):
+                    await deadline.sleep_backoff(0, max_wait_seconds=1.0)
+                    continue
+                break
+
+        if data is None:
+            if cached is not None:
+                return self._stale_from_cache(
+                    cached, location_label, is_fallback, lat_r, lon_r, lang_code, local_dt
+                )
+            if isinstance(last_exc, (httpx.TimeoutException, TimeoutError)):
+                raise WeatherServiceError("Weather provider timed out", status_code=504) from last_exc
+            raise WeatherServiceError("Unable to retrieve weather right now", status_code=502) from last_exc
+
         try:
-            data = await self._get_json(
-                self.settings.open_meteo_base_url,
-                params=params,
-                headers={"Accept": "application/json"},
-                timeout=self.settings.open_meteo_timeout_seconds,
-            )
             current = data.get("current") or {}
             temp_c = int(round(float(current["temperature_2m"])))
             humidity_pct = max(0, min(100, int(round(float(current["relative_humidity_2m"])))))
@@ -335,11 +402,7 @@ class WeatherService:
                 expires_at=expires_iso,
                 local_dt=local_dt,
             )
-        except httpx.TimeoutException as exc:
-            if cached is not None:
-                return self._stale_from_cache(cached, location_label, is_fallback, lat_r, lon_r, lang_code, local_dt)
-            raise WeatherServiceError("Weather provider timed out", status_code=504) from exc
-        except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+        except (KeyError, TypeError, ValueError) as exc:
             if cached is not None:
                 return self._stale_from_cache(cached, location_label, is_fallback, lat_r, lon_r, lang_code, local_dt)
             raise WeatherServiceError("Unable to retrieve weather right now", status_code=502) from exc

@@ -43,14 +43,27 @@
 - [x] Document qualitative vs bar-width confidence indicator limitation without modifying locked UI
 - [x] Write Phase 4 unit/integration tests + live Playwright E2E browser test (`#Ask` + `#Scan`)
 
-## Phase 6 — Voice Transcription (`POST /api/transcribe`)
-- [ ] Implement `<= 5 MB` in-memory audio validation
-- [ ] Wire Groq Whisper Large V3 Turbo primary + Whisper Large V3 accuracy fallback (with language hint + agri prompt)
-- [ ] Filter Whisper hallucinations/gibberish -> `400` `"I didn't catch that, please try again"`
-- [ ] Write Phase 6 unit & integration tests
+## Phase 5 — Multilingual Voice Assistant (`POST /api/transcribe` + `POST /api/tts`)
+- [x] Install and pin `edge-tts==7.4.2` in `requirements.txt` and configure allowlisted male Indian voices (`en-IN-PrabhatNeural`, `te-IN-MohanNeural`, `hi-IN-MadhurNeural`)
+- [x] Implement in-memory `STTService` (`backend/services/stt.py`, `POST /api/transcribe`) with `<= 5 MB` (`413`), duration (`<= 35s`) & MIME checks, Groq Whisper Large V3 Turbo primary + Whisper Large V3 accuracy retry ONCE, and hallucination filtering
+- [x] Implement `EdgeTTSService` (`backend/services/tts.py` + `backend/app/services/tts.py`, `POST /api/tts`) with strict `en`/`te`/`hi` allowlist, Markdown cleanup preserving numbers/warnings, `<= 2500` char limit, semaphore concurrency, complete in-memory MP3 synthesis -> chunked `StreamingResponse` (`audio/mpeg`, `no-store`)
+- [x] Upgrade `frontend/api.js` non-visually to consume `POST /api/tts` Blob + object URL cleanup into existing player controls, with strict-locale `window.speechSynthesis` fallback and `SpeechRecognition` fallback on STT `5xx`
+- [x] Write Phase 5 unit/integration tests + live English/Telugu/Hindi STT/TTS smoke tests + Playwright E2E browser check
+- [ ] Smoke-test live `edge-tts` outbound connectivity from deployed Render container once hosted (`Render` not yet deployed)
 
-## Phase 7 — Final QA, E2E Verification & Deployment Config
-- [ ] Review & decide on optional endpoints (`/api/recommend`, `/api/timeline`, `/api/alerts`) without modifying locked UI
-- [ ] Add `vercel.json` proxy config & Render deployment spec (Persistent Disk `/var/data`)
-- [ ] Verify SHA-256 hashes in `docs/FRONTEND_LOCK.md` match 100%
-- [ ] Run full `pytest` + Playwright E2E regression against live FastAPI + `docs/fixtures/`
+## Phase 6 — Production Hardening & Quality Audit
+- [x] Enforce single overall request deadlines (`RequestDeadline`), HTTP-date + numeric `Retry-After` parsing, bounded exponential backoff with jitter, and concurrency semaphores (`llm`, `scan`, `stt`, `tts`)
+- [x] Add singleflight/double-tap deduplication (`InFlightDeduplicator`) and pooled lifespan `httpx.AsyncClient` cleanup
+- [x] Harden stream-bounded body limits (`413` on chunked floods), Pillow `MAX_IMAGE_PIXELS` guard, XML `<evidence_doc>` delimiter escaping, multi-scope rate limiting (IP + session + global), security headers, and expanded secret/coordinate log scrubbing
+- [x] Review Gemini & Groq uploaded audio/image data-handling terms (`docs/SECURITY_AND_PRIVACY.md`) and add SQLite data-retention pruning (`purge_retention_data`)
+- [x] Implement consistent SQLite online `backup()` + ChromaDB snapshot/restore verification (`scripts/backup_data.py`)
+- [x] Profile cold startup, RSS memory, ChromaDB disk/RAM delta, BM25 & concurrent ASGI load (`1,020 ms` startup, `120.4 MB` peak RSS)
+- [x] Run full `pytest` (`39/39` passed), live Hybrid RAG eval (`1.0` Recall@5 / `1.0` MRR@10), SHA-256 lock (`9/9`), and Playwright visual/mobile regression (`0.0–2.72` MAD vs `docs/baseline_screenshots/`)
+
+## Phase 7 — Final Deployment & End-to-End Verification
+- [x] Configure static Vercel frontend deployment (`frontend/vercel.json`, Root `frontend`, Preset `Other`, security + `Permissions-Policy` headers, `/api/:path*` proxy rewrite, configurable `AGRIVEDA_API_BASE` in `frontend/api.js`)
+- [x] Create Render backend entrypoint & blueprint (`render.yaml`, `backend/requirements.txt`, `backend/app/main.py` for `uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1`, `/api/health` probe)
+- [x] Implement `/var/data` Persistent Disk paths (`/var/data/app.sqlite3`, `/var/data/chroma/`, `/var/data/knowledge/`) + non-destructive knowledge artifact sync & empty Chroma reconstruction (`backend/services/knowledge_bootstrap.py`) and complete `.env.example`
+- [x] Verify SHA-256 hashes in `docs/FRONTEND_LOCK.md` (`9/9` matched, `0` mismatches on strictly locked files)
+- [x] Run full `pytest` (`42/42` passed), live local `smoke_phase7.py` against `uvicorn app.main:app`, and Playwright visual/voice regression (`visual_regression.py` + `playwright_p5.py`)
+- [ ] Execute live smoke checks on hosted Vercel + Render production URLs (`https://...`) & physical Android/iOS devices after cloud provisioning (unexecuted locally — requires Render/Vercel account deploy)

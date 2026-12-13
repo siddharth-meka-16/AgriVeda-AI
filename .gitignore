@@ -17,8 +17,9 @@ __pycache__/
 .coverage
 htmlcov/
 
-# Local runtime storage (SQLite + ChromaDB + raw downloaded source binaries)
+# Local runtime storage (SQLite + ChromaDB + raw downloaded source binaries + local backups)
 backend/data/
+backups/
 knowledge/raw/
 *.db
 *.db-wal
@@ -26,6 +27,16 @@ knowledge/raw/
 *.sqlite3
 *.sqlite3-wal
 *.sqlite3-shm
+
+# Temporary audio recordings / synthesized speech & build/deploy artifacts
+*.mp3
+*.wav
+*.webm
+*.ogg
+*.m4a
+build/
+dist/
+.vercel/
 
 # OS / IDE metadata
 .DS_Store

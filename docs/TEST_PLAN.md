@@ -27,10 +27,10 @@ All external AI/HTTP APIs mocked cleanly for fast deterministic CI runs:
   - Issue types (`disease`, `pest`, `nutrient`, `weed`, `healthy`, `unclear`) normalized cleanly.
   - `is_plant=false` / `not_sure=true` returns `steps=[]` and truncated `problem` (`<= 4` words).
   - `20 s` timeout returns HTTP `504` localized error; `> 5 MB` returns `413`.
-- **Voice (`POST /api/transcribe`):**
-  - Whisper Large V3 Turbo primary call verified with language hint + agri vocabulary prompt.
-  - Whisper Large V3 accuracy fallback triggered on Turbo transient failure / empty confident audio.
-  - Hallucinations (`"Thank you for watching."`, `< 3` letters, tiny clips) return `400` `"I didn't catch that, please try again"`.
+- **Voice (`POST /api/transcribe` & `POST /api/tts`):**
+  - Whisper Large V3 Turbo primary call verified with language hint + agri vocabulary prompt across `en`/`te`/`hi` and code-mixed speech.
+  - Whisper Large V3 accuracy retry triggered ONCE on Turbo transient failure / hallucination (`"Thank you for watching."`), rejecting empty/<1KB clips, bad MIME, `>35s` duration (`400`), and `>5 MB` (`413`).
+  - Edge TTS tested for exact allowlisted male voices (`en-IN-PrabhatNeural`, `te-IN-MohanNeural`, `hi-IN-MadhurNeural`), valid `audio/mpeg` + `no-store` headers, empty/oversized (`>2500` chars)/unsupported language rejection (`400`), concurrency semaphore, timeout (`504`), `NoAudioReceived` (`502`), zero privacy leakage, and browser Web Speech verified-male fallback + object URL revocation.
 - **Weather & Plan (`GET /api/plan`):**
   - Nominatim `"City, District"` parsing, `1 req/s` throttling, 24h SQLite/memory cache, and `"Vijayawada"` fallback.
   - Open-Meteo current/hourly rain parsing + 10-min cache per `(lat, lon, fallback, language)`.

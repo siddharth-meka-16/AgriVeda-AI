@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from backend.adapters.gemini import GeminiAdapter, ProviderAdapterError
 from backend.adapters.groq import GroqAdapter
 from backend.config import Settings
+from backend.services.resilience import RequestDeadline
 
 logger = logging.getLogger("agriveda.router")
 
@@ -90,6 +91,8 @@ class AIRouter:
         self.settings = settings
         self.gemini = gemini
         self.groq = groq
+        self._llm_semaphore = asyncio.Semaphore(settings.llm_max_concurrency)
+        self._vision_semaphore = asyncio.Semaphore(settings.scan_max_concurrency)
         self.circuits: dict[str, CircuitBreaker] = {
             "gemini_text": CircuitBreaker(
                 settings.ai_circuit_failure_threshold,
@@ -105,80 +108,111 @@ class AIRouter:
             ),
         }
 
-    async def _sleep_retry(self, exc: ProviderAdapterError) -> None:
-        delay = exc.retry_after if exc.retry_after is not None else 0.4
-        clamped = min(max(0.0, delay), self.settings.ai_retry_max_wait_seconds)
-        if clamped > 0.0:
-            await asyncio.sleep(clamped)
-
     async def route_text(
         self,
         prompt: str,
         system_instruction: str,
         temperature: float = 0.2,
+        deadline: RequestDeadline | None = None,
     ) -> RouterTextResult:
-        """Route text generation deterministically: Gemini primary, Groq on eligible failure only."""
+        """Route text generation deterministically under a single overall request deadline."""
+        budget = deadline or RequestDeadline(self.settings.request_timeout_seconds)
         max_attempts = 1 + self.settings.ai_max_retries
         gem_breaker = self.circuits["gemini_text"]
-
-        if self.gemini.is_configured() and not gem_breaker.is_open():
-            for attempt in range(max_attempts):
-                try:
-                    out = await self.gemini.generate_text(
-                        prompt=prompt,
-                        system_instruction=system_instruction,
-                        temperature=temperature,
-                    )
-                    gem_breaker.record_success()
-                    return RouterTextResult(
-                        text=out,
-                        provider="gemini",
-                        model=self.settings.gemini_flash_lite_model,
-                        used_fallback=False,
-                    )
-                except ProviderAdapterError as exc:
-                    if exc.safety_blocked:
-                        raise SafetyBlockedError(str(exc)) from exc
-                    if not exc.retryable:
-                        gem_breaker.record_failure()
-                        break
-                    if attempt + 1 < max_attempts:
-                        await self._sleep_retry(exc)
-                    else:
-                        gem_breaker.record_failure()
-                        logger.warning("Primary Gemini text unavailable: %s", exc)
-
-        # Fallback ONLY to Groq text model (openai/gpt-oss-20b) when configured & closed
         groq_breaker = self.circuits["groq_text"]
-        if self.groq.is_configured() and not groq_breaker.is_open():
-            messages = [
-                {"role": "system", "content": system_instruction},
-                {"role": "user", "content": prompt},
-            ]
-            for attempt in range(max_attempts):
-                try:
-                    out = await self.groq.chat_completion(
-                        messages=messages,
-                        temperature=temperature,
-                    )
-                    groq_breaker.record_success()
-                    return RouterTextResult(
-                        text=out,
-                        provider="groq",
-                        model=self.settings.groq_fallback_model,
-                        used_fallback=True,
-                    )
-                except ProviderAdapterError as exc:
-                    if exc.safety_blocked:
-                        raise SafetyBlockedError(str(exc)) from exc
-                    if not exc.retryable:
+
+        # Reserve part of the request budget for Groq fallback only if Groq is actually usable.
+        reserve_fallback = (
+            self.groq.is_configured() and not groq_breaker.is_open()
+        )
+        primary_cap = (
+            max(4.0, budget.budget_seconds * 0.62)
+            if reserve_fallback
+            else budget.budget_seconds
+        )
+
+        async with self._llm_semaphore:
+            if self.gemini.is_configured() and not gem_breaker.is_open():
+                for attempt in range(max_attempts):
+                    if not budget.has_time(min_needed=0.35):
+                        break
+                    try:
+                        timeout = budget.remaining(cap=primary_cap)
+                        out = await self.gemini.generate_text(
+                            prompt=prompt,
+                            system_instruction=system_instruction,
+                            temperature=temperature,
+                            timeout=timeout,
+                        )
+                        gem_breaker.record_success()
+                        return RouterTextResult(
+                            text=out,
+                            provider="gemini",
+                            model=self.settings.gemini_flash_lite_model,
+                            used_fallback=False,
+                        )
+                    except TimeoutError:
+                        gem_breaker.record_failure()
+                        break
+                    except ProviderAdapterError as exc:
+                        if exc.safety_blocked:
+                            raise SafetyBlockedError(str(exc)) from exc
+                        if not exc.retryable:
+                            gem_breaker.record_failure()
+                            break
+                        if attempt + 1 < max_attempts and budget.has_time(min_needed=0.8):
+                            await budget.sleep_backoff(
+                                attempt=attempt,
+                                max_wait_seconds=self.settings.ai_retry_max_wait_seconds,
+                                retry_after=exc.retry_after,
+                            )
+                        else:
+                            gem_breaker.record_failure()
+                            logger.warning("Primary Gemini text unavailable: %s", exc)
+                            break
+
+            # Fallback ONLY to Groq text model (openai/gpt-oss-20b) when configured & closed
+            if self.groq.is_configured() and not groq_breaker.is_open():
+                messages = [
+                    {"role": "system", "content": system_instruction},
+                    {"role": "user", "content": prompt},
+                ]
+                for attempt in range(max_attempts):
+                    if not budget.has_time(min_needed=0.3):
+                        break
+                    try:
+                        timeout = budget.remaining(cap=self.settings.request_timeout_seconds)
+                        out = await self.groq.chat_completion(
+                            messages=messages,
+                            temperature=temperature,
+                            timeout=timeout,
+                        )
+                        groq_breaker.record_success()
+                        return RouterTextResult(
+                            text=out,
+                            provider="groq",
+                            model=self.settings.groq_fallback_model,
+                            used_fallback=True,
+                        )
+                    except TimeoutError:
                         groq_breaker.record_failure()
                         break
-                    if attempt + 1 < max_attempts:
-                        await self._sleep_retry(exc)
-                    else:
-                        groq_breaker.record_failure()
-                        logger.warning("Groq fallback text unavailable: %s", exc)
+                    except ProviderAdapterError as exc:
+                        if exc.safety_blocked:
+                            raise SafetyBlockedError(str(exc)) from exc
+                        if not exc.retryable:
+                            groq_breaker.record_failure()
+                            break
+                        if attempt + 1 < max_attempts and budget.has_time(min_needed=0.8):
+                            await budget.sleep_backoff(
+                                attempt=attempt,
+                                max_wait_seconds=self.settings.ai_retry_max_wait_seconds,
+                                retry_after=exc.retry_after,
+                            )
+                        else:
+                            groq_breaker.record_failure()
+                            logger.warning("Groq fallback text unavailable: %s", exc)
+                            break
 
         raise AllProvidersUnavailableError("Both Gemini and Groq text providers are unavailable")
 
@@ -188,8 +222,10 @@ class AIRouter:
         mime_type: str,
         prompt: str,
         system_instruction: str,
+        deadline: RequestDeadline | None = None,
     ) -> RouterVisionResult:
-        """Analyze crop images via multimodal Gemini only; never falls back to text-only LLMs."""
+        """Analyze crop images via multimodal Gemini only; bounded concurrency & single deadline."""
+        budget = deadline or RequestDeadline(self.settings.scan_timeout_seconds)
         vis_breaker = self.circuits["gemini_vision"]
         if not self.gemini.is_configured():
             raise VisionUnavailableError("Vision service is not configured", status_code=503)
@@ -198,30 +234,45 @@ class AIRouter:
 
         max_attempts = 1 + self.settings.ai_max_retries
         last_status = 502
-        for attempt in range(max_attempts):
-            try:
-                out = await self.gemini.analyze_image(
-                    image_bytes=image_bytes,
-                    mime_type=mime_type,
-                    prompt=prompt,
-                    system_instruction=system_instruction,
-                )
-                vis_breaker.record_success()
-                return RouterVisionResult(
-                    text=out,
-                    provider="gemini",
-                    model=self.settings.gemini_vision_model,
-                )
-            except ProviderAdapterError as exc:
-                if exc.safety_blocked:
-                    raise SafetyBlockedError(str(exc)) from exc
-                last_status = exc.status_code or 502
-                if not exc.retryable:
+        async with self._vision_semaphore:
+            for attempt in range(max_attempts):
+                if not budget.has_time(min_needed=0.5):
+                    last_status = 504
+                    break
+                try:
+                    timeout = budget.remaining(cap=self.settings.scan_timeout_seconds)
+                    out = await self.gemini.analyze_image(
+                        image_bytes=image_bytes,
+                        mime_type=mime_type,
+                        prompt=prompt,
+                        system_instruction=system_instruction,
+                        timeout=timeout,
+                    )
+                    vis_breaker.record_success()
+                    return RouterVisionResult(
+                        text=out,
+                        provider="gemini",
+                        model=self.settings.gemini_vision_model,
+                    )
+                except TimeoutError:
+                    last_status = 504
                     vis_breaker.record_failure()
-                    raise VisionUnavailableError(str(exc), status_code=last_status) from exc
-                if attempt + 1 < max_attempts:
-                    await self._sleep_retry(exc)
-                else:
-                    vis_breaker.record_failure()
+                    break
+                except ProviderAdapterError as exc:
+                    if exc.safety_blocked:
+                        raise SafetyBlockedError(str(exc)) from exc
+                    last_status = exc.status_code or 502
+                    if not exc.retryable:
+                        vis_breaker.record_failure()
+                        raise VisionUnavailableError(str(exc), status_code=last_status) from exc
+                    if attempt + 1 < max_attempts and budget.has_time(min_needed=1.0):
+                        await budget.sleep_backoff(
+                            attempt=attempt,
+                            max_wait_seconds=self.settings.ai_retry_max_wait_seconds,
+                            retry_after=exc.retry_after,
+                        )
+                    else:
+                        vis_breaker.record_failure()
+                        break
 
         raise VisionUnavailableError("Vision analysis failed", status_code=last_status)

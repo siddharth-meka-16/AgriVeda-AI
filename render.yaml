@@ -1,0 +1,70 @@
+services:
+  - type: web
+    name: agriveda-backend
+    runtime: python
+    plan: starter
+    region: singapore
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /api/health
+    autoDeploy: true
+    disk:
+      name: agriveda-data
+      mountPath: /var/data
+      sizeGB: 2
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: ENVIRONMENT
+        value: production
+      - key: ALLOW_EPHEMERAL_DEMO
+        value: "false"
+      - key: RECONSTRUCT_CHROMA_ON_EMPTY
+        value: "true"
+      - key: SERVE_STATIC_FRONTEND
+        value: "false"
+      - key: DATA_DIR
+        value: /var/data
+      - key: SQLITE_PATH
+        value: /var/data/app.sqlite3
+      - key: CHROMA_PATH
+        value: /var/data/chroma
+      - key: KNOWLEDGE_DIR
+        value: /var/data/knowledge
+      - key: TRUST_PROXY_HEADERS
+        value: "true"
+      - key: GEMINI_FLASH_LITE_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_VISION_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_EMBED_MODEL
+        value: gemini-embedding-2
+      - key: GEMINI_EMBED_FALLBACK_MODEL
+        value: gemini-embedding-001
+      - key: GEMINI_EMBED_DIM
+        value: "768"
+      - key: GROQ_FALLBACK_MODEL
+        value: openai/gpt-oss-20b
+      - key: WHISPER_TURBO_MODEL
+        value: whisper-large-v3-turbo
+      - key: WHISPER_ACCURACY_MODEL
+        value: whisper-large-v3
+      - key: ENABLE_FLASHRANK
+        value: "false"
+      - key: TTS_VOICE_EN
+        value: en-IN-PrabhatNeural
+      - key: TTS_VOICE_TE
+        value: te-IN-MohanNeural
+      - key: TTS_VOICE_HI
+        value: hi-IN-MadhurNeural
+      - key: TTS_ALLOWED_VOICES
+        value: en-IN-PrabhatNeural,te-IN-MohanNeural,hi-IN-MadhurNeural
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: ALLOWED_ORIGINS
+        sync: false

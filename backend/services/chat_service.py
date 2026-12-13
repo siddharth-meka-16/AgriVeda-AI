@@ -17,11 +17,13 @@ from backend.services.ai_router import (
 )
 from backend.services.grounding import (
     format_untrusted_context,
+    neutralize_prompt_delimiters,
     strip_unverified_dosages,
     validate_citations,
 )
 from backend.services.rag_service import HybridRAGService
 from backend.services.rag_text import analyze_query
+from backend.services.resilience import InFlightDeduplicator, RequestDeadline
 from backend.services.weather_service import WeatherService, normalize_lang_code
 
 logger = logging.getLogger("agriveda.chat")
@@ -157,6 +159,7 @@ class ChatService:
         self.rag = rag
         self.router = router
         self.weather = weather
+        self._dedup = InFlightDeduplicator(ttl_seconds=settings.request_dedup_ttl_seconds)
 
     async def answer_question(
         self,
@@ -171,6 +174,21 @@ class ChatService:
                 f"Message must be 1..{self.settings.chat_max_message_chars} characters"
             )
         lang_code = normalize_lang_code(language)
+
+        # Prevent duplicate processing / double LLM & DB writes on accidental rapid double-taps
+        dedup_key = InFlightDeduplicator.build_key("chat", session_id, lang_code, message.lower())
+        return await self._dedup.run(
+            dedup_key,
+            lambda: self._answer_question_once(session_id, message, lang_code),
+        )
+
+    async def _answer_question_once(
+        self,
+        session_id: str,
+        message: str,
+        lang_code: str,
+    ) -> ChatResponse:
+        deadline = RequestDeadline(self.settings.request_timeout_seconds)
 
         # Save user turn after input validation; bypass expensive RAG/LLM on greetings
         if is_small_talk(message):
@@ -234,12 +252,16 @@ class ChatService:
                     rag_query = f"{c_name} {message}"
 
         # 5 & 6. Retrieve verified evidence via Hybrid RAG (dense + BM25 + RRF)
-        rag_res = await self.rag.retrieve(rag_query, mode="hybrid")
+        try:
+            rag_timeout = deadline.remaining(cap=4.0, min_needed=0.5)
+        except TimeoutError:
+            rag_timeout = 1.0
+        rag_res = await self.rag.retrieve(rag_query, mode="hybrid", embed_timeout=rag_timeout)
         evidence_block = format_untrusted_context(rag_res.passages) if rag_res.grounded else ""
 
         # 7. Include weather context ONLY when relevant (cached first; never fail chat on weather outage)
         weather_ctx_text = ""
-        if self.weather is not None and _needs_weather_context(message):
+        if self.weather is not None and _needs_weather_context(message) and deadline.has_time(min_needed=3.0):
             try:
                 wx = await self.weather.get_weather(lang=lang_code)
                 weather_ctx_text = (
@@ -251,14 +273,15 @@ class ChatService:
             except Exception:
                 weather_ctx_text = ""
 
-        # 8. Construct bounded prompt treating retrieved text as untrusted reference evidence
+        # 8. Construct bounded prompt treating user/retrieved text as untrusted data
         lang_name = _LANGUAGE_NAMES[lang_code]
         hist_lines = [
-            f"{m['role']}: {m['body'][:140]}"
+            f"{m['role']}: {neutralize_prompt_delimiters(str(m['body'])[:140])}"
             for m in history[-self.settings.chat_history_limit :]
             if m.get("body")
         ]
         history_block = "\n".join(hist_lines) if hist_lines else "None"
+        safe_user_message = neutralize_prompt_delimiters(message)
 
         system_instruction = (
             f"You are AgriVeda, a practical agricultural advisor responding strictly in {lang_name}. "
@@ -271,7 +294,7 @@ class ChatService:
             f"Conversation history:\n{history_block}\n"
             f"Context:\n{crop_ctx_text}\n{scan_ctx_text}\n{weather_ctx_text}\n"
             f"Evidence:\n{evidence_block or 'NO VERIFIED GUIDE CHUNKS FOUND.'}\n\n"
-            f"Farmer question: {message}\n\n"
+            f"Farmer question: {safe_user_message}\n\n"
             "Constraints:\n"
             "- headline: 1 to 4 simple words in " + lang_name + ".\n"
             "- answer: <= 34 words plain practical advice in " + lang_name + " (NO chemical dosages/ml/g/kg/percentages).\n"
@@ -290,6 +313,7 @@ class ChatService:
                 prompt=prompt,
                 system_instruction=system_instruction,
                 temperature=0.2,
+                deadline=deadline,
             )
             used_fallback = routed.used_fallback
             parsed = _extract_json_block(routed.text)

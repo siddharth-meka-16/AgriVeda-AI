@@ -19,25 +19,26 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from backend.config import Settings
 from backend.db.sqlite import SQLiteRepository
 
-_KEY_PATTERNS = [
-    re.compile(r"AIza[0-9A-Za-z\-_]{20,}"),
-    re.compile(r"gsk_[0-9A-Za-z]{20,}"),
-    re.compile(r"(Bearer\s+)[A-Za-z0-9\-._~+/]+=*", re.IGNORECASE),
-    re.compile(r"(agriveda_session=)[^;\s]+", re.IGNORECASE),
-    re.compile(r"(X-Session-Token:\s*)[^\s,;]+", re.IGNORECASE),
+_KEY_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"AIza[0-9A-Za-z\-_]{20,}"), "[REDACTED]"),
+    (re.compile(r"AQ\.[0-9A-Za-z\-_]{20,}"), "[REDACTED]"),
+    (re.compile(r"gsk_[0-9A-Za-z]{20,}"), "[REDACTED]"),
+    (re.compile(r"(Bearer\s+)[A-Za-z0-9\-._~+/]+=*", re.IGNORECASE), r"\1[REDACTED]"),
+    (re.compile(r"(agriveda_session=)[^;\s]+", re.IGNORECASE), r"\1[REDACTED]"),
+    (re.compile(r"(X-Session-Token:\s*)[^\s,;]+", re.IGNORECASE), r"\1[REDACTED]"),
+    (re.compile(r"([?&](?:apikey|key)=)[^&\s]+", re.IGNORECASE), r"\1[REDACTED]"),
+    (re.compile(r"([?&](?:lat|latitude)=)-?\d+(?:\.\d+)?", re.IGNORECASE), r"\1[COORD]"),
+    (re.compile(r"([?&](?:lon|longitude)=)-?\d+(?:\.\d+)?", re.IGNORECASE), r"\1[COORD]"),
 ]
 
 _SAFE_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9\-_]{8,64}$")
 
 
 def sanitize_log_text(text: str) -> str:
-    """Redact API keys, bearer tokens, and session tokens from log output."""
+    """Redact API keys, bearer tokens, session tokens, and precise coordinates from log output."""
     cleaned = str(text)
-    for idx, pattern in enumerate(_KEY_PATTERNS):
-        if idx in (2, 3, 4):
-            cleaned = pattern.sub(r"\1[REDACTED]", cleaned)
-        else:
-            cleaned = pattern.sub("[REDACTED]", cleaned)
+    for pattern, repl in _KEY_PATTERNS:
+        cleaned = pattern.sub(repl, cleaned)
     return cleaned
 
 
@@ -126,27 +127,56 @@ def attach_session_cookie(
 
 
 class InMemoryRateLimiter:
-    """Simple fixed/sliding-window in-memory rate limiter for single-worker FastAPI."""
+    """Bounded sliding-window rate limiter supporting IP, session, and global scopes."""
 
-    def __init__(self, max_requests: int, window_seconds: int) -> None:
+    def __init__(
+        self,
+        max_requests: int,
+        window_seconds: int,
+        max_buckets: int = 5000,
+    ) -> None:
         self.max_requests = max_requests
         self.window_seconds = window_seconds
+        self.max_buckets = max(16, int(max_buckets))
         self._buckets: dict[str, deque[float]] = defaultdict(deque)
 
-    def allow(self, key: str) -> bool:
+    def _evict_if_full(self, cutoff: float) -> None:
+        if len(self._buckets) < self.max_buckets:
+            return
+        stale = [k for k, q in self._buckets.items() if not q or q[-1] <= cutoff]
+        for k in stale:
+            del self._buckets[k]
+        while len(self._buckets) >= self.max_buckets:
+            oldest_key = next(iter(self._buckets))
+            del self._buckets[oldest_key]
+
+    def allow(self, key: str, limit_override: int | None = None) -> bool:
         now = time.monotonic()
         cutoff = now - self.window_seconds
+        if key not in self._buckets:
+            self._evict_if_full(cutoff)
         bucket = self._buckets[key]
         while bucket and bucket[0] <= cutoff:
             bucket.popleft()
-        if len(bucket) >= self.max_requests:
+        cap = limit_override if limit_override is not None else self.max_requests
+        if len(bucket) >= cap:
             return False
         bucket.append(now)
         return True
 
 
+def _extract_client_ip(request: Request, trust_proxy_headers: bool) -> str:
+    if trust_proxy_headers:
+        xff = request.headers.get("X-Forwarded-For", "").strip()
+        if xff:
+            first_ip = xff.split(",")[0].strip()
+            if first_ip:
+                return first_ip[:64]
+    return request.client.host if request.client else "unknown"
+
+
 class RequestProtectionMiddleware(BaseHTTPMiddleware):
-    """Attach X-Request-ID, enforce body size bounds, rate limit API routes, and scrub errors."""
+    """Attach security/request headers, stream-bound body sizes, and enforce scoped rate limits."""
 
     def __init__(
         self,
@@ -159,6 +189,17 @@ class RequestProtectionMiddleware(BaseHTTPMiddleware):
         self.rate_limiter = rate_limiter
         self.logger = logging.getLogger("agriveda.http")
 
+    @staticmethod
+    def _apply_security_headers(response: Response, request_id: str) -> None:
+        response.headers["X-Request-ID"] = request_id
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        response.headers.setdefault(
+            "Permissions-Policy",
+            "camera=(self), microphone=(self), geolocation=(self)",
+        )
+
     async def dispatch(
         self, request: Request, call_next: RequestResponseEndpoint
     ) -> Response:
@@ -170,50 +211,82 @@ class RequestProtectionMiddleware(BaseHTTPMiddleware):
         )
         request.state.request_id = request_id
 
-        # Enforce max payload size on headers early, then exact body bytes for write requests.
+        # 1. Early Content-Length bound before reading stream.
         content_length = request.headers.get("content-length")
         if content_length:
             try:
                 if int(content_length) > self.settings.max_request_bytes:
-                    return JSONResponse(
+                    res = JSONResponse(
                         status_code=413,
                         content={"error": "Payload too large", "request_id": request_id},
-                        headers={"X-Request-ID": request_id},
                     )
+                    self._apply_security_headers(res, request_id)
+                    return res
             except ValueError:
-                return JSONResponse(
+                res = JSONResponse(
                     status_code=400,
                     content={"error": "Invalid Content-Length header", "request_id": request_id},
-                    headers={"X-Request-ID": request_id},
                 )
+                self._apply_security_headers(res, request_id)
+                return res
 
+        # 2. Per-IP, per-session, and global abuse limits on API endpoints.
         if request.url.path.startswith("/api/"):
-            client_ip = request.client.host if request.client else "unknown"
-            if not self.rate_limiter.allow(client_ip):
-                return JSONResponse(
+            client_ip = _extract_client_ip(request, self.settings.trust_proxy_headers)
+            raw_tok = (
+                request.cookies.get(self.settings.session_cookie_name)
+                or request.headers.get("X-Session-Token")
+                or ""
+            ).strip()
+            sess_key = (
+                f"sess:{hashlib.sha256(raw_tok.encode('utf-8')).hexdigest()[:16]}"
+                if raw_tok
+                else None
+            )
+            ip_ok = self.rate_limiter.allow(f"ip:{client_ip}", self.settings.rate_limit_requests)
+            sess_ok = (
+                self.rate_limiter.allow(sess_key, self.settings.rate_limit_session_requests)
+                if sess_key
+                else True
+            )
+            global_ok = self.rate_limiter.allow("global:api", self.settings.rate_limit_global_requests)
+            if not (ip_ok and sess_ok and global_ok):
+                res = JSONResponse(
                     status_code=429,
                     content={"error": "Rate limit exceeded", "request_id": request_id},
-                    headers={"X-Request-ID": request_id},
+                    headers={"Retry-After": str(self.settings.rate_limit_window_seconds)},
                 )
+                self._apply_security_headers(res, request_id)
+                return res
 
+        # 3. Streaming body size guard catches chunked/missing-Content-Length floods early.
         if request.method in ("POST", "PUT", "PATCH"):
-            body = await request.body()
-            if len(body) > self.settings.max_request_bytes:
-                return JSONResponse(
-                    status_code=413,
-                    content={"error": "Payload too large", "request_id": request_id},
-                    headers={"X-Request-ID": request_id},
-                )
+            chunks: list[bytes] = []
+            total = 0
+            async for chunk in request.stream():
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > self.settings.max_request_bytes:
+                    res = JSONResponse(
+                        status_code=413,
+                        content={"error": "Payload too large", "request_id": request_id},
+                    )
+                    self._apply_security_headers(res, request_id)
+                    return res
+                chunks.append(chunk)
+            request._body = b"".join(chunks)
 
         try:
             response = await call_next(request)
         except Exception:
             self.logger.exception("Unhandled error for %s %s [%s]", request.method, request.url.path, request_id)
-            return JSONResponse(
+            res = JSONResponse(
                 status_code=500,
                 content={"error": "Internal server error", "request_id": request_id},
-                headers={"X-Request-ID": request_id},
             )
+            self._apply_security_headers(res, request_id)
+            return res
 
-        response.headers["X-Request-ID"] = request_id
+        self._apply_security_headers(response, request_id)
         return response

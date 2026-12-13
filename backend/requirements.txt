@@ -1,0 +1,15 @@
+# AgriVeda Production Backend Dependencies (for Render Root Directory = backend/)
+fastapi==0.115.0
+uvicorn==0.30.6
+pydantic==2.14.4
+pydantic-settings==2.14.2
+httpx==0.28.1
+aiosqlite==0.22.1
+chromadb==1.5.9
+google-genai==1.14.0
+groq==1.7.0
+pillow==12.1.1
+python-dotenv==1.0.1
+python-multipart==0.0.34
+pypdf==6.21.4
+edge-tts==7.4.2

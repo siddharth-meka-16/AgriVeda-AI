@@ -87,15 +87,32 @@ All endpoints currently wired inside [`frontend/api.js`](../frontend/api.js) plu
 - **Request (`multipart/form-data`):**
   - `audio`: Blob (`recording.webm`, `recording.m4a`, or `recording.ogg`; max `5 MB` / `5,242,880` bytes)
   - `language`: `"en" | "te" | "hi"`
+  - `duration_ms` (optional `int`): validated `<= 35000`
 - **Response (`200 OK`):**
   ```json
   {
     "text": "టమాటా ఆకులపై మచ్చలు ఉన్నాయి",
-    "language": "te"
+    "language": "te",
+    "model_used": "whisper-large-v3-turbo"
   }
   ```
 - **Frontend Checks:** Rejects transcript if `< 3` letters (`[A-Za-z\u0900-\u097F\u0C00-\u0C7F]`).
-- **Errors:** `400` unreadable/silent/gibberish (`detail`: `"I didn't catch that, please try again"` in English or localized equivalent), `413` >5 MB, `502` Whisper error, `504` timeout.
+- **Errors:** `400` unreadable/silent/gibberish (`"I didn't catch that, please try again"` localized) or unsupported audio/excess duration, `413` >5 MB, `502`/`503` Whisper error, `504` timeout.
+
+---
+
+### 4B. `POST /api/tts`
+- **Screen:** Ask (`#Ask`) — called when `.speak-btn` is clicked or automatically after a voice-originated answer.
+- **Request (`application/json`):**
+  ```json
+  {
+    "text": "Your agricultural advisory text",
+    "language": "en | te | hi"
+  }
+  ```
+- **Validation:** Rejects empty text, oversized text (`> 2500` chars), and unsupported languages (`HTTP 400`).
+- **Response (`200 OK`):** `Content-Type: audio/mpeg`, `Cache-Control: no-store, no-cache, must-revalidate, max-age=0`, streamed in bounded `16 KB` chunks after complete in-memory MP3 synthesis via `edge-tts` (`en-IN-PrabhatNeural`, `te-IN-MohanNeural`, `hi-IN-MadhurNeural`).
+- **Fallback:** On non-200 response, timeout, or audio playback error, client falls back only to a verified matching-locale male browser voice via `window.speechSynthesis`, or preserves the readable text response silently if none can be verified.
 
 ---
 

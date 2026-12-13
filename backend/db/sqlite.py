@@ -632,3 +632,34 @@ class SQLiteRepository:
             ) as cur:
                 row = await cur.fetchone()
         return dict(row) if row else None
+
+    async def purge_retention_data(
+        self,
+        *,
+        chat_days: int = 30,
+        scan_days: int = 30,
+        cache_grace_hours: int = 24,
+    ) -> dict[str, int]:
+        """Prune expired caches and aged chat/scan rows per documented retention policy."""
+        from datetime import timedelta
+
+        now = datetime.now(timezone.utc)
+        cache_cutoff = (now - timedelta(hours=max(1, int(cache_grace_hours)))).isoformat()
+        chat_cutoff = (now - timedelta(days=max(1, int(chat_days)))).isoformat()
+        scan_cutoff = (now - timedelta(days=max(1, int(scan_days)))).isoformat()
+        counts: dict[str, int] = {}
+
+        async with self.db.connection(write=True) as conn:
+            for tbl, col, cutoff in (
+                ("weather_cache", "expires_at", cache_cutoff),
+                ("geocode_cache", "expires_at", cache_cutoff),
+                ("farming_suggestion_cache", "expires_at", cache_cutoff),
+                ("chat_messages", "created_at", chat_cutoff),
+                ("scan_metadata", "created_at", scan_cutoff),
+            ):
+                cur = await conn.execute(
+                    f"DELETE FROM {tbl} WHERE {col} < ?",
+                    (cutoff,),
+                )
+                counts[tbl] = cur.rowcount if cur.rowcount is not None else 0
+        return counts

@@ -4,6 +4,12 @@
 
   const REQUEST_TIMEOUT_MS = 15000;
   const SCAN_TIMEOUT_MS = 20000;
+  // Configurable public Render backend URL (empty = same-origin /api/* via local FastAPI or Vercel rewrites)
+  const RAW_API_BASE =
+    typeof window.AGRIVEDA_API_BASE === "string" ? window.AGRIVEDA_API_BASE.trim().replace(/\/+$/, "") : "";
+  const API_BASE = /^https?:\/\/[A-Za-z0-9._:-]+$/i.test(RAW_API_BASE) ? RAW_API_BASE : "";
+  const apiUrl = (path) => (API_BASE ? `${API_BASE}${path}` : path);
+  const apiCredentials = () => (API_BASE ? "include" : "same-origin");
   const LANG_ORDER = ["en", "te", "hi"];
   const SUPPORTED_LANGS = new Set(LANG_ORDER);
   const MAX_CHAT_CHARS = 200;
@@ -243,8 +249,14 @@
   async function fetchJsonWithTimeout(url, options = {}, lang = "en", timeoutMs = REQUEST_TIMEOUT_MS) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const targetUrl = typeof url === "string" && url.startsWith("/") ? apiUrl(url) : url;
+    const reqOpts = {
+      credentials: apiCredentials(),
+      ...options,
+      signal: controller.signal,
+    };
     try {
-      const response = await fetch(url, { ...options, signal: controller.signal });
+      const response = await fetch(targetUrl, reqOpts);
       const contentType = (response.headers.get("content-type") || "").toLowerCase();
       let data = null;
       if (contentType.includes("application/json")) {
@@ -266,7 +278,9 @@
           throw noBackendErr;
         }
         const detail = data && typeof data.detail === "string" ? data.detail : msg(lang, "networkError");
-        throw new Error(detail);
+        const httpErr = new Error(detail);
+        httpErr.status = response.status;
+        throw httpErr;
       }
       return data;
     } catch (err) {
@@ -286,7 +300,11 @@
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 2000);
     try {
-      const res = await fetch("/api/health", { method: "GET", signal: controller.signal });
+      const res = await fetch(apiUrl("/api/health"), {
+        method: "GET",
+        credentials: apiCredentials(),
+        signal: controller.signal,
+      });
       const contentType = (res.headers.get("content-type") || "").toLowerCase();
       return res.ok && contentType.includes("application/json");
     } catch (_) {
@@ -681,17 +699,66 @@
       return "recording.webm";
     };
 
+    const MALE_VOICE_RE = /\b(prabhat|mohan|madhur|ravi|hemant|mark|david|daniel|rishi|george|arthur|male|man|boy)\b/i;
+    const FEMALE_VOICE_RE = /\b(neerja|shruti|swara|heera|kalpana|priya|lekha|veena|zira|hazel|susan|samantha|victoria|karen|female|woman|girl)\b/i;
+
+    const isVerifiedMaleVoice = (v) => {
+      if (!v || !v.name) return false;
+      const label = `${v.name} ${v.voiceURI || ""}`;
+      if (FEMALE_VOICE_RE.test(label)) return false;
+      return MALE_VOICE_RE.test(label);
+    };
+
     const findVoiceForLang = (langCode) => {
       if (typeof window.speechSynthesis === "undefined" || typeof SpeechSynthesisUtterance === "undefined") {
         return null;
       }
       const voices = window.speechSynthesis.getVoices() || [];
       const prefix = (langCode || "en").toLowerCase();
-      return (
-        voices.find((v) => v.lang && v.lang.toLowerCase() === prefix) ||
-        voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(`${prefix}-`)) ||
-        null
-      );
+      // Prefer exact Indian locale, then same-language locale, strictly requiring verified male voice.
+      const buckets =
+        prefix === "te" || prefix === "hi"
+          ? [
+              voices.filter((v) => v.lang && v.lang.toLowerCase() === `${prefix}-in`),
+              voices.filter((v) => v.lang && v.lang.toLowerCase().startsWith(`${prefix}-`)),
+              voices.filter((v) => v.lang && v.lang.toLowerCase() === prefix),
+            ]
+          : [
+              voices.filter((v) => v.lang && v.lang.toLowerCase() === "en-in"),
+              voices.filter((v) => v.lang && v.lang.toLowerCase().startsWith("en-")),
+              voices.filter((v) => v.lang && v.lang.toLowerCase() === "en"),
+            ];
+
+      for (const group of buckets) {
+        const match = group.find(isVerifiedMaleVoice);
+        if (match) return match;
+      }
+      // Do not guess unverified voices; preserve readable text rather than speaking in a female voice.
+      return null;
+    };
+
+    const ensureVoicesLoaded = () => {
+      if (typeof window.speechSynthesis === "undefined") return Promise.resolve([]);
+      const current = window.speechSynthesis.getVoices() || [];
+      if (current.length > 0) return Promise.resolve(current);
+      return new Promise((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          if (typeof window.speechSynthesis.removeEventListener === "function") {
+            window.speechSynthesis.removeEventListener("voiceschanged", finish);
+          }
+          resolve(window.speechSynthesis.getVoices() || []);
+        };
+        const timer = setTimeout(finish, 350);
+        if (typeof window.speechSynthesis.addEventListener === "function") {
+          window.speechSynthesis.addEventListener("voiceschanged", finish);
+        } else {
+          finish();
+        }
+      });
     };
 
     if (typeof window.speechSynthesis !== "undefined") {
@@ -708,48 +775,161 @@
       chatFeed.querySelectorAll(".speak-btn.speaking").forEach((b) => b.classList.remove("speaking"));
     };
 
-    const speakAnswer = (headline, answer, langCode, card = currentACard) => {
-      if (typeof window.speechSynthesis === "undefined" || typeof SpeechSynthesisUtterance === "undefined") {
-        clearSpeakIndicators();
-        setWaveState("idle");
-        return;
+    const ttsAudio = typeof Audio !== "undefined" ? new Audio() : null;
+    let currentAudioUrl = null;
+    let ttsAbortController = null;
+    let speechSeq = 0;
+
+    const cleanupAudioObject = () => {
+      if (ttsAudio) {
+        try {
+          ttsAudio.onended = null;
+          ttsAudio.onerror = null;
+          ttsAudio.pause();
+          ttsAudio.removeAttribute("src");
+          ttsAudio.load();
+        } catch (_) {}
       }
-      const spoken = [headline, answer].filter(Boolean).join(". ").trim();
-      if (!spoken) {
-        clearSpeakIndicators();
-        setWaveState("idle");
-        return;
-      }
-      const voice = findVoiceForLang(langCode);
-      try {
-        clearSpeakIndicators();
-        window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(spoken);
-        if (voice) utterance.voice = voice;
-        utterance.lang = (voice && voice.lang) || BCP47_FALLBACK[langCode] || "en-IN";
-        const cardBtn = card ? card.querySelector(".speak-btn") : null;
-        if (cardBtn) cardBtn.classList.add("speaking");
-        setWaveState("speaking");
-        const finish = () => {
-          if (cardBtn) cardBtn.classList.remove("speaking");
-          if (wave.dataset.state === "speaking") setWaveState("idle");
-        };
-        utterance.onend = finish;
-        utterance.onerror = finish;
-        window.speechSynthesis.speak(utterance);
-      } catch (_) {
-        clearSpeakIndicators();
-        setWaveState("idle");
+      if (currentAudioUrl) {
+        try {
+          URL.revokeObjectURL(currentAudioUrl);
+        } catch (_) {}
+        currentAudioUrl = null;
       }
     };
 
     const stopSpeech = () => {
+      speechSeq += 1;
+      if (ttsAbortController) {
+        try {
+          ttsAbortController.abort();
+        } catch (_) {}
+        ttsAbortController = null;
+      }
+      cleanupAudioObject();
       clearSpeakIndicators();
       if (typeof window.speechSynthesis !== "undefined") {
         try {
           window.speechSynthesis.cancel();
         } catch (_) {}
       }
+    };
+
+    const speakWithBrowserFallback = async (spoken, langCode, card, mySeq) => {
+      if (
+        mySeq !== speechSeq ||
+        typeof window.speechSynthesis === "undefined" ||
+        typeof SpeechSynthesisUtterance === "undefined"
+      ) {
+        if (mySeq === speechSeq) {
+          clearSpeakIndicators();
+          if (wave.dataset.state === "speaking") setWaveState("idle");
+        }
+        return false;
+      }
+
+      await ensureVoicesLoaded();
+      if (mySeq !== speechSeq) return false;
+
+      const voice = findVoiceForLang(langCode);
+      if (!voice) {
+        clearSpeakIndicators();
+        if (wave.dataset.state === "speaking") setWaveState("idle");
+        return false;
+      }
+
+      try {
+        clearSpeakIndicators();
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(spoken);
+        utterance.voice = voice;
+        utterance.lang = voice.lang || BCP47_FALLBACK[langCode] || "en-IN";
+        utterance.rate = 0.96;
+        const cardBtn = card ? card.querySelector(".speak-btn") : null;
+        if (cardBtn) cardBtn.classList.add("speaking");
+        setWaveState("speaking");
+        const finish = () => {
+          if (cardBtn) cardBtn.classList.remove("speaking");
+          if (mySeq === speechSeq && wave.dataset.state === "speaking") {
+            setWaveState("idle");
+          }
+        };
+        utterance.onend = finish;
+        utterance.onerror = finish;
+        window.speechSynthesis.speak(utterance);
+        return true;
+      } catch (_) {
+        clearSpeakIndicators();
+        if (mySeq === speechSeq && wave.dataset.state === "speaking") setWaveState("idle");
+        return false;
+      }
+    };
+
+    const speakAnswer = async (headline, answer, langCode, card = currentACard) => {
+      const spoken = [headline, answer].filter(Boolean).join(". ").trim();
+      stopSpeech();
+      const mySeq = speechSeq;
+      if (!spoken) {
+        setWaveState("idle");
+        return;
+      }
+
+      const cardBtn = card ? card.querySelector(".speak-btn") : null;
+      if (ttsAudio) {
+        const controller = new AbortController();
+        ttsAbortController = controller;
+        const timer = setTimeout(() => controller.abort(), 12000);
+        try {
+          const res = await fetch(apiUrl("/api/tts"), {
+            method: "POST",
+            credentials: apiCredentials(),
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: spoken, language: langCode || "en" }),
+            signal: controller.signal,
+          });
+          clearTimeout(timer);
+          if (mySeq !== speechSeq) return;
+
+          const ctype = (res.headers.get("content-type") || "").toLowerCase();
+          if (res.ok && ctype.includes("audio/mpeg")) {
+            const blob = await res.blob();
+            if (mySeq !== speechSeq) return;
+            if (blob && blob.size > 0) {
+              const objUrl = URL.createObjectURL(blob);
+              cleanupAudioObject();
+              currentAudioUrl = objUrl;
+              ttsAudio.src = objUrl;
+              const finishAudio = () => {
+                if (mySeq !== speechSeq) return;
+                cleanupAudioObject();
+                if (cardBtn) cardBtn.classList.remove("speaking");
+                if (wave.dataset.state === "speaking") setWaveState("idle");
+              };
+              ttsAudio.onended = finishAudio;
+              ttsAudio.onerror = async () => {
+                cleanupAudioObject();
+                await speakWithBrowserFallback(spoken, langCode, card, mySeq);
+              };
+              await ttsAudio.play();
+              if (mySeq !== speechSeq) {
+                cleanupAudioObject();
+                return;
+              }
+              clearSpeakIndicators();
+              if (cardBtn) cardBtn.classList.add("speaking");
+              setWaveState("speaking");
+              ttsAbortController = null;
+              return;
+            }
+          }
+        } catch (_) {
+          clearTimeout(timer);
+        } finally {
+          if (ttsAbortController === controller) ttsAbortController = null;
+        }
+      }
+
+      await speakWithBrowserFallback(spoken, langCode, card, mySeq);
     };
 
     if (chatFeed) {
@@ -843,6 +1023,43 @@
       }
     };
 
+    const tryBrowserSpeechRecognition = (langCode) => {
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRec) return Promise.resolve(null);
+      return new Promise((resolve) => {
+        let settled = false;
+        const rec = new SpeechRec();
+        rec.lang = BCP47_FALLBACK[langCode] || "en-IN";
+        rec.interimResults = false;
+        rec.maxAlternatives = 1;
+        const done = (val) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(val);
+        };
+        const timer = setTimeout(() => {
+          try {
+            rec.stop();
+          } catch (_) {}
+          done(null);
+        }, 7000);
+        rec.onresult = (ev) => {
+          const text = ev && ev.results && ev.results[0] && ev.results[0][0]
+            ? String(ev.results[0][0].transcript || "").trim()
+            : "";
+          done(text || null);
+        };
+        rec.onerror = () => done(null);
+        rec.onend = () => done(null);
+        try {
+          rec.start();
+        } catch (_) {
+          done(null);
+        }
+      });
+    };
+
     const handleRecordedAudio = async (chunks, chosenMime, durationMs, sawSound, errLang) => {
       let heardText = null;
       try {
@@ -870,6 +1087,7 @@
         const formData = new FormData();
         formData.append("audio", blob, audioFilenameForMime(mimeType));
         formData.append("language", errLang);
+        formData.append("duration_ms", String(Math.max(0, Math.round(durationMs))));
 
         const transcribed = await fetchJsonWithTimeout(
           "/api/transcribe",
@@ -905,6 +1123,20 @@
           setSpeakVisible(currentACard, true, errLang);
           speakAnswer(msg(errLang, "previewNote"), msg(errLang, "previewAskAnswer"), errLang, currentACard);
           return;
+        } else if (err && err.status >= 500 && (window.SpeechRecognition || window.webkitSpeechRecognition)) {
+          setAskReply(null, uiT("listening"), msg(errLang, "listeningAnswer"));
+          setWaveState("listening");
+          const fallbackText = await tryBrowserSpeechRecognition(errLang);
+          const letters = (fallbackText || "").match(/[A-Za-z\u0900-\u097F\u0C00-\u0C7F]/g) || [];
+          if (fallbackText && letters.length >= 3) {
+            heardText = fallbackText;
+            await sendChatQuestion(heardText, currentLang(), true);
+            return;
+          }
+          setCardLoading(false);
+          askRuntimeKind = "error";
+          setSpeakVisible(currentACard, false);
+          setAskReply(heardText, msg(errLang, "errorTitle"), (err && err.message) || msg(errLang, "networkError"));
         } else {
           setCardLoading(false);
           askRuntimeKind = "error";

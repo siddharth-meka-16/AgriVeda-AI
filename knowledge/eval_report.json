@@ -16,21 +16,20 @@
     "dense": {
       "evaluated_groundable": 12,
       "evaluated_unsupported": 2,
-      "recall_at_5": 0.0,
-      "mrr_at_10": 0.0,
-      "citation_validity": 0.0,
+      "recall_at_5": 1.0,
+      "mrr_at_10": 1.0,
+      "citation_validity": 1.0,
       "unsupported_abstention_rate": 1.0
     },
     "hybrid_rrf": {
       "evaluated_groundable": 12,
       "evaluated_unsupported": 2,
       "recall_at_5": 1.0,
-      "mrr_at_10": 0.875,
+      "mrr_at_10": 1.0,
       "citation_validity": 1.0,
       "unsupported_abstention_rate": 1.0,
       "modes_observed": [
         "abstained_unsupported_crop",
-        "bm25_fallback",
         "hybrid_rrf"
       ]
     }

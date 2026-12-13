@@ -14,6 +14,7 @@ from backend.schemas.phase3 import PlanActionItem
 from backend.services.crop_lifecycle import STAGE_LABELS, canonical_crop_key
 from backend.services.grounding import strip_unverified_dosages
 from backend.services.rag_service import HybridRAGService
+from backend.services.resilience import InFlightDeduplicator
 from backend.services.weather_service import WeatherResult, normalize_lang_code
 
 logger = logging.getLogger("agriveda.suggestions")
@@ -112,6 +113,7 @@ class FarmingSuggestionsService:
         self.repo = repo
         self.rag = rag
         self.gemini = gemini
+        self._inflight = InFlightDeduplicator(ttl_seconds=0.0)
 
     async def get_suggestions(
         self,
@@ -129,6 +131,21 @@ class FarmingSuggestionsService:
             f"plan:{wx.lat_round:.2f},{wx.lon_round:.2f}:{crop_key}:{stage_val}:"
             f"{bucket}:{wx.meta.local_date}:{lang_code}"
         )
+        return await self._inflight.run(
+            cache_key,
+            lambda: self._resolve_suggestions(cache_key, wx, lang_code, crop_name, crop_key, stage_key, stage_val),
+        )
+
+    async def _resolve_suggestions(
+        self,
+        cache_key: str,
+        wx: WeatherResult,
+        lang_code: str,
+        crop_name: str | None,
+        crop_key: str,
+        stage_key: str | None,
+        stage_val: str,
+    ) -> tuple[list[PlanActionItem], bool]:
         now_utc = datetime.now(timezone.utc)
 
         cached = await self.repo.get_farming_suggestion_cache(cache_key)

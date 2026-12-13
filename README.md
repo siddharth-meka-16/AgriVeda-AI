@@ -2,10 +2,9 @@
 
 **AgriVeda** is a mobile-first, multilingual (English, తెలుగు, हिन्दी) GenAI agricultural companion designed for smallholder farmers on Android and iOS phones.
 
-## Current Status (`backend-design` branch)
-- **Phase 0 Complete:** Deep codebase audit, protected UI lock (`SHA-256` hashes + mobile baseline screenshots + fixtures), and full architectural documentation.
-- **Phase 1 Complete:** Modular monolithic FastAPI backend foundation (`backend/`), Central `Settings` (`backend/config.py`), SQLite WAL + idempotent versioned migrations (`backend/db/`), embedded `chromadb.PersistentClient` (`embedding_function=None`, empty `agriveda_knowledge_v1`), Gemini & Groq async HTTPX adapters, anonymous session isolation, `/api/health`, `/api/ready`, and `/api/session`.
-- **Frontend:** Finalized and locked in [`frontend/`](frontend/). Serves at `/` through FastAPI when running locally, while still gracefully supporting static preview mode.
+## Current Status (`backend-design` branch — Phases 0–7 Ready)
+- **Phases 0–6 Complete Locally:** Locked vanilla mobile frontend ([`frontend/`](frontend/)), FastAPI backend (`backend/`), SQLite WAL + idempotent migrations, embedded ChromaDB + BM25 RRF RAG (`373` official chunks & live vectors), Open-Meteo weather + Nominatim geocoding, deterministic crop lifecycle & daily tasks, Gemini `gemini-3.5-flash-lite` + Groq `openai/gpt-oss-20b` chat & Pillow leaf scan, Groq Whisper STT, allowlisted male Edge TTS + verified-male browser `speechSynthesis` fallback, Phase 6 request deadlines/deduplication/security hardening, and online SQLite+Chroma backup/restore ([`scripts/backup_data.py`](scripts/backup_data.py)).
+- **Phase 7 Deployment Config Ready:** Added [`frontend/vercel.json`](frontend/vercel.json) (static `frontend/` root, security + `Permissions-Policy` headers, `/api/:path*` proxy rewrite), [`render.yaml`](render.yaml) (single-worker Python 3.11.9 service with `/var/data` Persistent Disk), [`backend/app/main.py`](backend/app/main.py) (`uvicorn app.main:app`), [`backend/requirements.txt`](backend/requirements.txt), and startup knowledge reconstruction ([`backend/services/knowledge_bootstrap.py`](backend/services/knowledge_bootstrap.py)). Hosting provisioning on Vercel & Render remains unexecuted until deployed.
 
 ## Local Backend Execution
 ```powershell
@@ -19,11 +18,12 @@ Copy-Item .env.example .env
 # 3. Apply SQLite migrations (stored in backend/data/agriveda.db)
 .\venv\Scripts\python.exe -m backend.db.migrate
 
-# 4. Run Phase 1 tests
+# 4. Run full automated suite (42/42 passing)
 .\venv\Scripts\python.exe -m pytest -v
 
-# 5. Start the FastAPI server (single worker required for SQLite/ChromaDB)
-.\venv\Scripts\python.exe -m uvicorn backend.main:app --host 0.0.0.0 --port 8000
+# 5. Start the FastAPI server using the Render backend/ entrypoint
+Set-Location backend
+..\venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
 ```
 Open `http://localhost:8000/` and check `http://localhost:8000/api/health` and `http://localhost:8000/api/ready`.
 

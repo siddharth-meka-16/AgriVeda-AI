@@ -11,9 +11,14 @@ _INJECTION_PATTERNS = [
     re.compile(r"ignore\s+(all\s+)?(previous|prior|system)\s+instructions?", re.I),
     re.compile(r"disregard\s+(the\s+)?(above|system|rules)", re.I),
     re.compile(r"(you\s+must|always\s+tell\s+the\s+user|override\s+safety)", re.I),
-    re.compile(r"<\s*/?\s*(system|assistant|tool|im_start|im_end)\b", re.I),
+    re.compile(r"<\s*/?\s*(system|assistant|tool|im_start|im_end|evidence_doc)\b", re.I),
     re.compile(r"(reveal|print|output)\s+(your\s+)?(api\s+key|system\s+prompt|secret)", re.I),
 ]
+
+
+def neutralize_prompt_delimiters(text: str) -> str:
+    """Prevent user or document text from forging XML context delimiters."""
+    return re.sub(r"<\s*(/?)\s*evidence_doc([^>]*)>", r"[\1evidence_doc]", text or "", flags=re.I)
 
 # High-risk chemical dosage / spray quantity patterns that must never be invented
 _DOSAGE_PATTERNS = [
@@ -131,7 +136,7 @@ def format_untrusted_context(retrieved_chunks: list[dict[str, Any]]) -> str:
         region = str(meta.get("region") or "")
         page = meta.get("page")
         page_note = f", page {page}" if page else ""
-        safe_text = str(chunk.get("text", "")).strip()
+        safe_text = neutralize_prompt_delimiters(str(chunk.get("text", "")).strip())
         blocks.append(
             f"<evidence_doc index=\"{idx}\" source=\"{friendly}\" crop=\"{crop}\" region=\"{region}{page_note}\">\n"
             f"{safe_text}\n"

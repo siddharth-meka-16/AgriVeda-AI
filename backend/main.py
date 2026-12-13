@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -14,7 +17,15 @@ from fastapi.staticfiles import StaticFiles
 from backend.adapters import GeminiAdapter, GroqAdapter
 from backend.config import PROJECT_ROOT, Settings, get_settings
 from backend.db import DatabaseManager, SQLiteRepository
-from backend.routes import chat_router, crop_router, health_router, plan_router, scan_router
+from backend.routes import (
+    chat_router,
+    crop_router,
+    health_router,
+    plan_router,
+    scan_router,
+    transcribe_router,
+    tts_router,
+)
 from backend.security import (
     InMemoryRateLimiter,
     RequestProtectionMiddleware,
@@ -25,9 +36,15 @@ from backend.services.bm25 import BM25Index
 from backend.services.chat_service import ChatService
 from backend.services.chroma_service import ChromaService
 from backend.services.crop_lifecycle import CropLifecycleService
+from backend.services.knowledge_bootstrap import (
+    reconstruct_chroma_from_corpus,
+    resolve_and_sync_knowledge_dir,
+)
 from backend.services.rag_service import HybridRAGService
 from backend.services.scan_service import CropScanService
+from backend.services.stt import STTService
 from backend.services.suggestions_service import FarmingSuggestionsService
+from backend.services.tts import EdgeTTSService
 from backend.services.weather_service import WeatherService
 
 FRONTEND_DIR: Path = PROJECT_ROOT / "frontend"
@@ -50,6 +67,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        t_start = time.perf_counter()
         settings.validate_and_prepare_storage()
         if settings.environment == "production" and settings.allow_ephemeral_demo:
             logging.getLogger("agriveda.startup").warning(
@@ -59,6 +77,10 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         db = DatabaseManager(settings.resolved_sqlite_path)
         await db.initialize()
         repo = SQLiteRepository(db)
+        await repo.purge_retention_data(
+            chat_days=settings.data_retention_chat_days,
+            scan_days=settings.data_retention_scan_days,
+        )
 
         collection_base = (
             f"{settings.chroma_collection_name}_{_model_slug(settings.gemini_embed_model)}"
@@ -70,28 +92,54 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             embedding_model=settings.gemini_embed_model,
             embedding_dim=settings.gemini_embed_dim,
         )
-        await chroma.initialize()
+        chroma_info = await chroma.initialize()
 
-        knowledge_root = (
-            Path(settings.knowledge_dir)
-            if Path(settings.knowledge_dir).is_absolute()
-            else (PROJECT_ROOT / settings.knowledge_dir).resolve()
-        )
+        knowledge_root = resolve_and_sync_knowledge_dir(settings)
         corpus_path = (
             knowledge_root
             / "processed"
             / f"corpus_{settings.chroma_collection_version}.json"
         )
         bm25 = BM25Index.from_json_file(corpus_path)
-        gemini = GeminiAdapter(settings)
-        groq = GroqAdapter(settings)
+
+        # Shared pooled async HTTP client (closed deterministically on shutdown).
+        shared_http = httpx.AsyncClient(
+            limits=httpx.Limits(max_connections=30, max_keepalive_connections=15),
+            follow_redirects=False,
+        )
+        gemini = GeminiAdapter(settings, client=shared_http)
+
+        # Reconstruct empty ChromaDB non-destructively in background (e.g. demo/fresh disk)
+        # without delaying /api/health or running during isolated unit tests.
+        bootstrap_task: asyncio.Task[object] | None = None
+        if (
+            settings.environment != "test"
+            and settings.reconstruct_chroma_on_empty
+            and chroma_info.document_count == 0
+            and corpus_path.is_file()
+            and gemini.is_configured()
+        ):
+            async def _bg_reconstruct() -> None:
+                try:
+                    await reconstruct_chroma_from_corpus(
+                        chroma=chroma,
+                        corpus_path=corpus_path,
+                        gemini=gemini,
+                    )
+                except Exception as exc:
+                    logging.getLogger("agriveda.startup").warning(
+                        "Background Chroma reconstruction deferred (%s)", type(exc).__name__
+                    )
+
+            bootstrap_task = asyncio.create_task(_bg_reconstruct())
+        groq = GroqAdapter(settings, client=shared_http)
         rag = HybridRAGService(
             settings=settings,
             chroma=chroma,
             bm25=bm25,
             gemini=gemini,
         )
-        weather = WeatherService(settings=settings, repo=repo)
+        weather = WeatherService(settings=settings, repo=repo, client=shared_http)
         crop = CropLifecycleService(settings=settings, repo=repo)
         suggestions = FarmingSuggestionsService(
             settings=settings,
@@ -113,6 +161,8 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             router=ai_router,
             rag=rag,
         )
+        stt = STTService(settings=settings, groq=groq)
+        tts = EdgeTTSService(settings=settings)
 
         app.state.settings = settings
         app.state.db = db
@@ -128,8 +178,21 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         app.state.ai_router = ai_router
         app.state.chat = chat
         app.state.scan = scan
+        app.state.stt = stt
+        app.state.tts = tts
+        app.state.http_client = shared_http
+        app.state.startup_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
 
-        yield
+        try:
+            yield
+        finally:
+            if bootstrap_task is not None and not bootstrap_task.done():
+                bootstrap_task.cancel()
+                try:
+                    await bootstrap_task
+                except BaseException:
+                    pass
+            await shared_http.aclose()
 
     app = FastAPI(
         title="AgriVeda Backend",
@@ -141,6 +204,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     rate_limiter = InMemoryRateLimiter(
         max_requests=settings.rate_limit_requests,
         window_seconds=settings.rate_limit_window_seconds,
+        max_buckets=settings.rate_limit_max_buckets,
     )
 
     # Exact-origin CORS only (wildcard rejected by Settings).
@@ -163,6 +227,8 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     app.include_router(crop_router)
     app.include_router(chat_router)
     app.include_router(scan_router)
+    app.include_router(transcribe_router)
+    app.include_router(tts_router)
 
     if settings.serve_static_frontend and FRONTEND_DIR.is_dir():
         app.mount(

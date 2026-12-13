@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     """Typed application settings for AgriVeda backend."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(str(PROJECT_ROOT / ".env"), ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
@@ -62,7 +62,13 @@ class Settings(BaseSettings):
     max_request_bytes: int = Field(default=6 * 1024 * 1024, ge=1024)
     max_upload_mb: int = Field(default=5, ge=1, le=20)
     rate_limit_requests: int = Field(default=60, ge=1)
+    rate_limit_session_requests: int = Field(default=60, ge=1)
+    rate_limit_global_requests: int = Field(default=600, ge=10)
     rate_limit_window_seconds: int = Field(default=60, ge=1)
+    rate_limit_max_buckets: int = Field(default=5000, ge=50)
+    trust_proxy_headers: bool = False
+    data_retention_chat_days: int = Field(default=30, ge=1, le=365)
+    data_retention_scan_days: int = Field(default=30, ge=1, le=365)
 
     # Provider secrets (SecretStr prevents accidental repr/log leaks)
     gemini_api_key: SecretStr = SecretStr("")
@@ -79,20 +85,43 @@ class Settings(BaseSettings):
     whisper_accuracy_model: str = "whisper-large-v3"
     enable_flashrank: bool = False
 
+    # Voice STT & Edge TTS Configuration
+    stt_vocab_prompt: str = (
+        "crop, soil, irrigation, spray, fertiliser, disease, tomato, paddy, chilli, cotton, maize, groundnut"
+    )
+    stt_min_audio_bytes: int = Field(default=1000, ge=100, le=100000)
+    stt_max_duration_seconds: float = Field(default=35.0, gt=1.0, le=120.0)
+    tts_voice_en: str = "en-IN-PrabhatNeural"
+    tts_voice_te: str = "te-IN-MohanNeural"
+    tts_voice_hi: str = "hi-IN-MadhurNeural"
+    tts_allowed_voices: list[str] | str = (
+        "en-IN-PrabhatNeural,te-IN-MohanNeural,hi-IN-MadhurNeural"
+    )
+    tts_max_chars: int = Field(default=2500, ge=100, le=10000)
+    tts_timeout_seconds: float = Field(default=12.0, gt=0.0)
+    tts_max_concurrency: int = Field(default=4, ge=1, le=20)
+    tts_stream_chunk_bytes: int = Field(default=16384, ge=1024, le=65536)
+
     # AI Router, Safety & Chat/Scan Constraints
     ai_max_retries: int = Field(default=1, ge=0, le=3)
     ai_retry_max_wait_seconds: float = Field(default=2.0, ge=0.0, le=10.0)
     ai_circuit_failure_threshold: int = Field(default=3, ge=1, le=20)
     ai_circuit_cooldown_seconds: int = Field(default=60, ge=5, le=600)
+    llm_max_concurrency: int = Field(default=6, ge=1, le=32)
+    scan_max_concurrency: int = Field(default=3, ge=1, le=16)
+    stt_max_concurrency: int = Field(default=4, ge=1, le=16)
+    request_dedup_ttl_seconds: float = Field(default=2.5, ge=0.0, le=30.0)
     chat_history_limit: int = Field(default=6, ge=0, le=20)
     chat_max_message_chars: int = Field(default=200, ge=10, le=1000)
     chat_max_headline_words: int = Field(default=4, ge=1, le=12)
     chat_max_answer_words: int = Field(default=45, ge=10, le=120)
     scan_max_image_dim: int = Field(default=1024, ge=128, le=2048)
     scan_min_image_dim: int = Field(default=16, ge=1, le=256)
+    max_image_pixels: int = Field(default=25_000_000, ge=1_000_000)
 
     # RAG & Knowledge Base
     knowledge_dir: str = "knowledge"
+    reconstruct_chroma_on_empty: bool = True
     rag_chunk_tokens: int = Field(default=400, ge=100, le=2000)
     rag_chunk_overlap_tokens: int = Field(default=60, ge=0, le=400)
     rag_dense_top_k: int = Field(default=10, ge=1, le=50)
@@ -120,7 +149,7 @@ class Settings(BaseSettings):
     geocode_cache_ttl_seconds: int = Field(default=86400, ge=300)
     suggestion_cache_ttl_seconds: int = Field(default=900, ge=60)
 
-    @field_validator("allowed_origins", mode="before")
+    @field_validator("allowed_origins", "tts_allowed_voices", mode="before")
     @classmethod
     def _parse_allowed_origins(cls, value: object) -> list[str]:
         if isinstance(value, str):
@@ -128,7 +157,7 @@ class Settings(BaseSettings):
             return items
         if isinstance(value, list):
             return [str(item).strip() for item in value if str(item).strip()]
-        raise ValueError("ALLOWED_ORIGINS must be a list or comma-separated string")
+        raise ValueError("Comma-separated string or list expected")
 
     @model_validator(mode="after")
     def _validate_policy(self) -> Settings:

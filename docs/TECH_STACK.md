@@ -5,7 +5,7 @@
 | Layer | Technology | Rationale |
 | :--- | :--- | :--- |
 | **Frontend UI** | Vanilla HTML5, CSS3, ES6 JavaScript | Locked UI; zero build overhead; fast initial load on rural mobile networks. |
-| **Speech Synthesis (TTS)** | Browser Web Speech API (`window.speechSynthesis`) | Native offline-capable voice synthesis on Android/iOS with zero server cost. |
+| **Speech Synthesis (TTS)** | **Microsoft Edge TTS** (`edge-tts==7.4.2`, primary best-effort) + **Browser Web Speech API** (`window.speechSynthesis` male-verified fallback) | Server-side male Indian neural voices (`en-IN-PrabhatNeural`, `te-IN-MohanNeural`, `hi-IN-MadhurNeural`) streamed in memory as MP3, with local strict male-locale fallback. |
 | **Web API Framework** | Python 3.11+ **FastAPI** + **Uvicorn** | Async request handling, automatic schema validation, clean multipart & JSON support. |
 | **Schemas & Config** | **Pydantic v2** + `pydantic-settings` + `python-dotenv` | Strict typing, environment validation, zero hardcoded model strings. |
 | **HTTP Client** | Asynchronous **HTTPX** | Non-blocking external calls to Open-Meteo and Nominatim with strict timeouts. |

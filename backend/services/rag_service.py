@@ -123,6 +123,7 @@ class HybridRAGService:
         self,
         query: str,
         mode: str = "hybrid",
+        embed_timeout: float | None = None,
     ) -> RAGRetrievalResult:
         """Retrieve relevant grounded passages (``mode`` in ``hybrid|dense|bm25``)."""
         analysis = analyze_query(query)
@@ -165,6 +166,7 @@ class HybridRAGService:
                     query_vec = await self.gemini.embed_text(
                         analysis.dense_query_text,
                         task_type="RETRIEVAL_QUERY",
+                        timeout=embed_timeout,
                     )
                     where_filter = self._build_chroma_where(
                         analysis.detected_crops,
