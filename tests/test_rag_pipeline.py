@@ -164,7 +164,7 @@ async def test_hybrid_rrf_dense_bm25_and_embedding_failure_fallback(
         data_dir=str(data_dir),
         sqlite_path=str(data_dir / "agriveda.db"),
         chroma_path=str(data_dir / "chroma"),
-        gemini_api_key="AIzaSyFakeTestKeyForUnitTestsOnly000000",
+        gemini_api_key="test-gemini-key-for-unit-tests",
         gemini_embed_model="gemini-embedding-2",
         gemini_embed_dim=128,
         rag_min_semantic_similarity=0.5,

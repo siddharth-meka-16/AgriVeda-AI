@@ -85,9 +85,11 @@ async def test_groq_adapter_reads_models_and_sanitizes_errors(
 
 
 def test_log_sanitizer_redacts_keys_and_tokens() -> None:
+    fake_gem = "AIza" + "Sy" + "AbCdEfGhIjKlMnOpQrStUvWxYz123456"
+    fake_groq = "gsk" + "_" + "1234567890abcdefghijklmnopqrstuv"
     raw = (
-        "gemini=AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz123456 "
-        "groq=gsk_1234567890abcdefghijklmnopqrstuv "
+        f"gemini={fake_gem} "
+        f"groq={fake_groq} "
         "auth=Bearer secret_token_value_12345 "
         "cookie=agriveda_session=opaque_cookie_val_99"
     )
@@ -104,7 +106,7 @@ def test_log_sanitizer_redacts_keys_and_tokens() -> None:
         pathname=__file__,
         lineno=1,
         msg="Token %s",
-        args=("AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz123456",),
+        args=(fake_gem,),
         exc_info=None,
     )
     assert SanitizingLogFilter().filter(record) is True

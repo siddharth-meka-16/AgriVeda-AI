@@ -136,7 +136,7 @@ async def test_suggestions_cached_no_repeated_llm_calls(tmp_path: Path) -> None:
         _env_file=None,
         environment="test",
         data_dir=str(data_dir),
-        gemini_api_key="AIzaSyFakeTestKeyForUnitTestsOnly000000",
+        gemini_api_key="test-gemini-key-for-unit-tests",
     )
 
     llm_calls = 0

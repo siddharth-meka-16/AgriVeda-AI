@@ -48,8 +48,8 @@ async def test_ai_router_primary_fallback_circuit_and_safety_boundaries() -> Non
     settings = Settings(
         _env_file=None,
         environment="test",
-        gemini_api_key="AIzaSyFakeKey000000000000000000000000",
-        groq_api_key="gsk_FakeKey00000000000000000000000000",
+        gemini_api_key="test-gemini-key-for-unit-tests",
+        groq_api_key="test-groq-key-for-unit-tests",
         ai_max_retries=1,
         ai_retry_max_wait_seconds=0.01,
         ai_circuit_failure_threshold=2,
@@ -159,7 +159,7 @@ async def test_chat_pipeline_greetings_rag_citations_multilingual_and_dosages(
         _env_file=None,
         environment="test",
         data_dir=str(data_dir),
-        gemini_api_key="AIzaSyFakeKey000000000000000000000000",
+        gemini_api_key="test-gemini-key-for-unit-tests",
         rag_min_bm25_score=0.1,
     )
     chroma = ChromaService(
@@ -259,7 +259,7 @@ def test_http_chat_and_scan_routes_and_session_photo_isolation(tmp_path: Path) -
         data_dir=str(data_dir),
         sqlite_path=str(data_dir / "agriveda.db"),
         chroma_path=str(data_dir / "chroma"),
-        gemini_api_key="AIzaSyFakeKey000000000000000000000000",
+        gemini_api_key="test-gemini-key-for-unit-tests",
         rag_min_bm25_score=0.1,
     )
     app = create_app(settings_override=settings)

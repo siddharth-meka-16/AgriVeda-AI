@@ -22,6 +22,6 @@ def dev_settings(tmp_path: Path) -> Settings:
         chroma_path=str(data_dir / "chroma"),
         allowed_origins=["http://localhost:8000", "http://127.0.0.1:8000"],
         session_secret="test-secret-not-for-prod-1234567890",
-        gemini_api_key="AIzaSyFakeTestKeyForUnitTestsOnly000000",
-        groq_api_key="gsk_FakeTestKeyForUnitTestsOnly000000000",
+        gemini_api_key="test-gemini-key-for-unit-tests",
+        groq_api_key="test-groq-key-for-unit-tests",
     )
