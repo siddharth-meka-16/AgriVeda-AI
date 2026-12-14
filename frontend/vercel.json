@@ -3,7 +3,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://agriveda-backend.onrender.com/api/:path*"
+      "destination": "https://agriveda-m.onrender.com/api/:path*"
     }
   ],
   "headers": [
