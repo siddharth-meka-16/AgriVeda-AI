@@ -21,6 +21,7 @@ from backend.routes import (
     chat_router,
     crop_router,
     health_router,
+    notifications_router,
     plan_router,
     scan_router,
     transcribe_router,
@@ -40,6 +41,7 @@ from backend.services.knowledge_bootstrap import (
     reconstruct_chroma_from_corpus,
     resolve_and_sync_knowledge_dir,
 )
+from backend.services.notifications_service import NotificationsService
 from backend.services.rag_service import HybridRAGService
 from backend.services.scan_service import CropScanService
 from backend.services.stt import STTService
@@ -141,6 +143,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         )
         weather = WeatherService(settings=settings, repo=repo, client=shared_http)
         crop = CropLifecycleService(settings=settings, repo=repo)
+        notifications = NotificationsService(settings=settings, repo=repo, crop_service=crop)
         suggestions = FarmingSuggestionsService(
             settings=settings,
             repo=repo,
@@ -174,6 +177,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         app.state.groq = groq
         app.state.weather = weather
         app.state.crop = crop
+        app.state.notifications = notifications
         app.state.suggestions = suggestions
         app.state.ai_router = ai_router
         app.state.chat = chat
@@ -225,6 +229,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     app.include_router(health_router)
     app.include_router(plan_router)
     app.include_router(crop_router)
+    app.include_router(notifications_router)
     app.include_router(chat_router)
     app.include_router(scan_router)
     app.include_router(transcribe_router)

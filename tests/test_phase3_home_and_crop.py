@@ -224,7 +224,7 @@ async def test_crop_lifecycle_date_rollover_dedup_and_persistence(tmp_path: Path
     empty_tl = await svc.get_timeline("sess_crop_12345678", lang="en", as_of_date=date(2026, 12, 11))
     assert empty_tl.has_profile is False
     assert empty_tl.crop_profile is None
-    assert "no crop creation" in (empty_tl.frontend_limitation_note or "").lower()
+    assert "estimates" in (empty_tl.frontend_limitation_note or "").lower()
 
     # 2. Future planting date must be rejected
     with pytest.raises(ValueError, match="future"):

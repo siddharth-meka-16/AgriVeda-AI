@@ -128,13 +128,89 @@ class SQLiteRepository:
         planted_date: str | None = None,
         plot_label: str = "Plot 1",
         deactivate_others: bool = False,
+        crop_profile_id: int | None = None,
     ) -> dict[str, Any]:
         now = utc_now_iso()
         async with self.db.connection(write=True) as conn:
+            if crop_profile_id is not None:
+                async with conn.execute(
+                    "SELECT id FROM crop_profiles WHERE id = ? AND session_id = ?",
+                    (crop_profile_id, session_id),
+                ) as cur:
+                    owned = await cur.fetchone()
+                if owned is not None:
+                    # Merge if another entry already holds the target (crop_name, plot_label)
+                    async with conn.execute(
+                        """
+                        SELECT id FROM crop_profiles
+                        WHERE session_id = ? AND crop_name = ? AND plot_label = ? AND id != ?
+                        """,
+                        (session_id, crop_name, plot_label, crop_profile_id),
+                    ) as cur:
+                        conflict = await cur.fetchone()
+                    if conflict is not None:
+                        conflict_id = int(conflict["id"])
+                        await conn.execute(
+                            "DELETE FROM daily_tasks WHERE session_id = ? AND crop_profile_id = ?",
+                            (session_id, crop_profile_id),
+                        )
+                        await conn.execute(
+                            "DELETE FROM growth_schedules WHERE session_id = ? AND crop_profile_id = ?",
+                            (session_id, crop_profile_id),
+                        )
+                        await conn.execute(
+                            "DELETE FROM crop_profiles WHERE id = ? AND session_id = ?",
+                            (crop_profile_id, session_id),
+                        )
+                        crop_profile_id = conflict_id
+
+                    if deactivate_others:
+                        await conn.execute(
+                            "UPDATE crop_profiles SET is_active = 0 WHERE session_id = ? AND id != ?",
+                            (session_id, crop_profile_id),
+                        )
+                    await conn.execute(
+                        """
+                        UPDATE crop_profiles SET
+                            crop_name = ?,
+                            variety = ?,
+                            soil_type = ?,
+                            growth_stage = ?,
+                            location_label = ?,
+                            lat = ?,
+                            lon = ?,
+                            planted_date = COALESCE(?, planted_date),
+                            plot_label = ?,
+                            is_active = 1,
+                            updated_at = ?
+                        WHERE id = ? AND session_id = ?
+                        """,
+                        (
+                            crop_name,
+                            variety,
+                            soil_type,
+                            growth_stage,
+                            location_label,
+                            lat,
+                            lon,
+                            planted_date,
+                            plot_label,
+                            now,
+                            crop_profile_id,
+                            session_id,
+                        ),
+                    )
+                    async with conn.execute(
+                        "SELECT * FROM crop_profiles WHERE id = ? AND session_id = ?",
+                        (crop_profile_id, session_id),
+                    ) as cur:
+                        row = await cur.fetchone()
+                    return dict(row)  # type: ignore[arg-type]
+
             if deactivate_others:
                 await conn.execute(
-                    "UPDATE crop_profiles SET is_active = 0 WHERE session_id = ? AND crop_name != ?",
-                    (session_id, crop_name),
+                    "UPDATE crop_profiles SET is_active = 0 WHERE session_id = ? AND NOT (crop_name = ? AND plot_label = ?)",
+                    (session_id, crop_name, plot_label),
                 )
             await conn.execute(
                 """
@@ -144,7 +220,7 @@ class SQLiteRepository:
                     is_active, created_at, updated_at
                 )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
-                ON CONFLICT(session_id, crop_name) DO UPDATE SET
+                ON CONFLICT(session_id, crop_name, plot_label) DO UPDATE SET
                     variety = excluded.variety,
                     soil_type = excluded.soil_type,
                     growth_stage = excluded.growth_stage,
@@ -174,12 +250,39 @@ class SQLiteRepository:
             async with conn.execute(
                 """
                 SELECT * FROM crop_profiles
-                WHERE session_id = ? AND crop_name = ?
+                WHERE session_id = ? AND crop_name = ? AND plot_label = ?
                 """,
-                (session_id, crop_name),
+                (session_id, crop_name, plot_label),
             ) as cur:
                 row = await cur.fetchone()
         return dict(row)  # type: ignore[arg-type]
+
+    async def activate_crop_profile(
+        self, session_id: str, crop_profile_id: int
+    ) -> dict[str, Any] | None:
+        now = utc_now_iso()
+        async with self.db.connection(write=True) as conn:
+            async with conn.execute(
+                "SELECT id FROM crop_profiles WHERE id = ? AND session_id = ?",
+                (crop_profile_id, session_id),
+            ) as cur:
+                owned = await cur.fetchone()
+            if not owned:
+                return None
+            await conn.execute(
+                "UPDATE crop_profiles SET is_active = 0 WHERE session_id = ?",
+                (session_id,),
+            )
+            await conn.execute(
+                "UPDATE crop_profiles SET is_active = 1, updated_at = ? WHERE id = ? AND session_id = ?",
+                (now, crop_profile_id, session_id),
+            )
+            async with conn.execute(
+                "SELECT * FROM crop_profiles WHERE id = ? AND session_id = ?",
+                (crop_profile_id, session_id),
+            ) as cur:
+                row = await cur.fetchone()
+        return dict(row) if row else None
 
     async def get_active_crop_profile(self, session_id: str) -> dict[str, Any] | None:
         """Return active crop profile for ``session_id`` or None if none saved."""
@@ -208,6 +311,50 @@ class SQLiteRepository:
             ) as cur:
                 rows = await cur.fetchall()
         return [dict(r) for r in rows]
+
+    async def delete_crop_profile(
+        self, session_id: str, crop_profile_id: int
+    ) -> bool:
+        """Delete an owned crop/plot entry cleanly and promote another plot if it was active."""
+        now = utc_now_iso()
+        async with self.db.connection(write=True) as conn:
+            async with conn.execute(
+                "SELECT id, is_active FROM crop_profiles WHERE id = ? AND session_id = ?",
+                (crop_profile_id, session_id),
+            ) as cur:
+                owned = await cur.fetchone()
+            if not owned:
+                return False
+            was_active = bool(owned["is_active"])
+            await conn.execute(
+                "DELETE FROM daily_tasks WHERE session_id = ? AND crop_profile_id = ?",
+                (session_id, crop_profile_id),
+            )
+            await conn.execute(
+                "DELETE FROM growth_schedules WHERE session_id = ? AND crop_profile_id = ?",
+                (session_id, crop_profile_id),
+            )
+            await conn.execute(
+                "DELETE FROM crop_profiles WHERE id = ? AND session_id = ?",
+                (crop_profile_id, session_id),
+            )
+            if was_active:
+                async with conn.execute(
+                    """
+                    SELECT id FROM crop_profiles
+                    WHERE session_id = ?
+                    ORDER BY updated_at DESC, id DESC
+                    LIMIT 1
+                    """,
+                    (session_id,),
+                ) as cur:
+                    next_row = await cur.fetchone()
+                if next_row is not None:
+                    await conn.execute(
+                        "UPDATE crop_profiles SET is_active = 1, updated_at = ? WHERE id = ? AND session_id = ?",
+                        (now, int(next_row["id"]), session_id),
+                    )
+        return True
 
     async def upsert_growth_schedule(
         self,
@@ -289,8 +436,10 @@ class SQLiteRepository:
         subtitle: str = "",
         category: str = "general",
         crop_profile_id: int | None = None,
+        stage_key: str = "",
     ) -> dict[str, Any]:
         now = utc_now_iso()
+        scope_id = int(crop_profile_id) if crop_profile_id is not None else 0
         async with self.db.connection(write=True) as conn:
             if crop_profile_id is not None:
                 async with conn.execute(
@@ -303,24 +452,33 @@ class SQLiteRepository:
             await conn.execute(
                 """
                 INSERT INTO daily_tasks (
-                    session_id, crop_profile_id, task_date, task_key,
-                    title, subtitle, category, done, created_at, updated_at
+                    session_id, crop_profile_id, profile_scope_id, task_date, task_key,
+                    title, subtitle, category, stage_key, done, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
-                ON CONFLICT(session_id, task_date, task_key) DO UPDATE SET
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+                ON CONFLICT(session_id, profile_scope_id, task_date, task_key) DO UPDATE SET
+                    done = CASE
+                        WHEN daily_tasks.stage_key != excluded.stage_key
+                        THEN 0
+                        ELSE daily_tasks.done
+                    END,
+                    crop_profile_id = excluded.crop_profile_id,
                     title = excluded.title,
                     subtitle = excluded.subtitle,
                     category = excluded.category,
+                    stage_key = excluded.stage_key,
                     updated_at = excluded.updated_at
                 """,
                 (
                     session_id,
                     crop_profile_id,
+                    scope_id,
                     task_date,
                     task_key,
                     title,
                     subtitle,
                     category,
+                    stage_key,
                     now,
                     now,
                 ),
@@ -328,9 +486,9 @@ class SQLiteRepository:
             async with conn.execute(
                 """
                 SELECT * FROM daily_tasks
-                WHERE session_id = ? AND task_date = ? AND task_key = ?
+                WHERE session_id = ? AND profile_scope_id = ? AND task_date = ? AND task_key = ?
                 """,
-                (session_id, task_date, task_key),
+                (session_id, scope_id, task_date, task_key),
             ) as cur:
                 row = await cur.fetchone()
         return dict(row)  # type: ignore[arg-type]
@@ -356,16 +514,26 @@ class SQLiteRepository:
         return dict(row) if row else None
 
     async def list_daily_tasks(
-        self, session_id: str, task_date: str | None = None
+        self,
+        session_id: str,
+        task_date: str | None = None,
+        profile_scope_id: int | None = None,
     ) -> list[dict[str, Any]]:
         async with self.db.connection(write=False) as conn:
-            if task_date:
+            if task_date and profile_scope_id is not None:
+                sql = """
+                    SELECT * FROM daily_tasks
+                    WHERE session_id = ? AND profile_scope_id = ? AND task_date = ?
+                    ORDER BY id ASC
+                """
+                params: tuple[Any, ...] = (session_id, int(profile_scope_id), task_date)
+            elif task_date:
                 sql = """
                     SELECT * FROM daily_tasks
                     WHERE session_id = ? AND task_date = ?
                     ORDER BY id ASC
                 """
-                params: tuple[Any, ...] = (session_id, task_date)
+                params = (session_id, task_date)
             else:
                 sql = """
                     SELECT * FROM daily_tasks
@@ -577,27 +745,50 @@ class SQLiteRepository:
         return dict(row) if row else None
 
     async def set_daily_task_done_by_key(
-        self, session_id: str, task_date: str, task_key: str, done: bool
+        self,
+        session_id: str,
+        task_date: str,
+        task_key: str,
+        done: bool,
+        profile_scope_id: int | None = None,
     ) -> dict[str, Any] | None:
-        """Toggle task completion strictly scoped to session_id, task_date, and task_key."""
+        """Toggle task completion strictly scoped to session_id, crop plot, task_date, and task_key."""
         now = utc_now_iso()
         async with self.db.connection(write=True) as conn:
-            await conn.execute(
-                """
-                UPDATE daily_tasks
-                SET done = ?, updated_at = ?
-                WHERE session_id = ? AND task_date = ? AND task_key = ?
-                """,
-                (1 if done else 0, now, session_id, task_date, task_key),
-            )
-            async with conn.execute(
-                """
-                SELECT * FROM daily_tasks
-                WHERE session_id = ? AND task_date = ? AND task_key = ?
-                """,
-                (session_id, task_date, task_key),
-            ) as cur:
-                row = await cur.fetchone()
+            if profile_scope_id is not None:
+                await conn.execute(
+                    """
+                    UPDATE daily_tasks
+                    SET done = ?, updated_at = ?
+                    WHERE session_id = ? AND profile_scope_id = ? AND task_date = ? AND task_key = ?
+                    """,
+                    (1 if done else 0, now, session_id, int(profile_scope_id), task_date, task_key),
+                )
+                async with conn.execute(
+                    """
+                    SELECT * FROM daily_tasks
+                    WHERE session_id = ? AND profile_scope_id = ? AND task_date = ? AND task_key = ?
+                    """,
+                    (session_id, int(profile_scope_id), task_date, task_key),
+                ) as cur:
+                    row = await cur.fetchone()
+            else:
+                await conn.execute(
+                    """
+                    UPDATE daily_tasks
+                    SET done = ?, updated_at = ?
+                    WHERE session_id = ? AND task_date = ? AND task_key = ?
+                    """,
+                    (1 if done else 0, now, session_id, task_date, task_key),
+                )
+                async with conn.execute(
+                    """
+                    SELECT * FROM daily_tasks
+                    WHERE session_id = ? AND task_date = ? AND task_key = ?
+                    """,
+                    (session_id, task_date, task_key),
+                ) as cur:
+                    row = await cur.fetchone()
         return dict(row) if row else None
 
     async def set_geocode_cache(
@@ -663,3 +854,118 @@ class SQLiteRepository:
                 )
                 counts[tbl] = cur.rowcount if cur.rowcount is not None else 0
         return counts
+
+    # ── Notifications & Farming Reminders ──────────────────────────────
+    async def sync_notification(
+        self,
+        session_id: str,
+        event_date: str,
+        dedup_key: str,
+        title: str,
+        body: str,
+        category: str = "advisory",
+    ) -> dict[str, Any]:
+        """Insert or update today's session notification cleanly without losing read state."""
+        now = utc_now_iso()
+        async with self.db.connection(write=True) as conn:
+            async with conn.execute(
+                """
+                SELECT id FROM notifications
+                WHERE session_id = ? AND event_date = ? AND dedup_key = ?
+                """,
+                (session_id, event_date, dedup_key),
+            ) as cur:
+                existing = await cur.fetchone()
+            if existing:
+                notif_id = int(existing["id"])
+                await conn.execute(
+                    """
+                    UPDATE notifications
+                    SET title = ?, body = ?, category = ?
+                    WHERE id = ? AND session_id = ?
+                    """,
+                    (title, body, category, notif_id, session_id),
+                )
+            else:
+                cur = await conn.execute(
+                    """
+                    INSERT INTO notifications (
+                        session_id, title, body, category, is_read, created_at, dedup_key, event_date
+                    )
+                    VALUES (?, ?, ?, ?, 0, ?, ?, ?)
+                    """,
+                    (session_id, title, body, category, now, dedup_key, event_date),
+                )
+                notif_id = int(cur.lastrowid)
+            async with conn.execute(
+                "SELECT * FROM notifications WHERE id = ? AND session_id = ?",
+                (notif_id, session_id),
+            ) as cur:
+                row = await cur.fetchone()
+        return dict(row)  # type: ignore[arg-type]
+
+    async def list_notifications(
+        self, session_id: str, event_date: str | None = None, limit: int = 12
+    ) -> list[dict[str, Any]]:
+        async with self.db.connection(write=False) as conn:
+            if event_date:
+                sql = """
+                    SELECT * FROM notifications
+                    WHERE session_id = ? AND event_date = ?
+                    ORDER BY is_read ASC, id DESC
+                    LIMIT ?
+                """
+                params: tuple[Any, ...] = (session_id, event_date, limit)
+            else:
+                sql = """
+                    SELECT * FROM notifications
+                    WHERE session_id = ?
+                    ORDER BY is_read ASC, id DESC
+                    LIMIT ?
+                """
+                params = (session_id, limit)
+            async with conn.execute(sql, params) as cur:
+                rows = await cur.fetchall()
+        return [dict(r) for r in rows]
+
+    async def prune_stale_notifications(
+        self, session_id: str, event_date: str, active_keys: list[str]
+    ) -> int:
+        """Delete stale notifications not matching the current active crop/weather keys."""
+        async with self.db.connection(write=True) as conn:
+            if active_keys:
+                placeholders = ",".join("?" for _ in active_keys)
+                cur = await conn.execute(
+                    f"""
+                    DELETE FROM notifications
+                    WHERE session_id = ?
+                      AND (event_date != ? OR dedup_key NOT IN ({placeholders}))
+                    """,
+                    (session_id, event_date, *active_keys),
+                )
+            else:
+                cur = await conn.execute(
+                    "DELETE FROM notifications WHERE session_id = ?",
+                    (session_id,),
+                )
+            return cur.rowcount if cur.rowcount is not None else 0
+
+    async def mark_notifications_read(
+        self, session_id: str, notification_ids: list[int] | None = None
+    ) -> int:
+        async with self.db.connection(write=True) as conn:
+            if notification_ids:
+                placeholders = ",".join("?" for _ in notification_ids)
+                cur = await conn.execute(
+                    f"""
+                    UPDATE notifications SET is_read = 1
+                    WHERE session_id = ? AND id IN ({placeholders})
+                    """,
+                    (session_id, *[int(nid) for nid in notification_ids]),
+                )
+            else:
+                cur = await conn.execute(
+                    "UPDATE notifications SET is_read = 1 WHERE session_id = ? AND is_read = 0",
+                    (session_id,),
+                )
+            return cur.rowcount if cur.rowcount is not None else 0

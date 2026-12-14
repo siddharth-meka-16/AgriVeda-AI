@@ -12,7 +12,7 @@ Recorded on branch `backend-design` (from `5b047d8`) prior to any backend work:
 | `frontend/assets/hero-leaf.jpg` | **Strictly Locked** | 214,833 | `BDCEA453ED62C5C7F5918C59C6D5B3ADE3476591E372BCC73807516D3ED45E64` |
 | `frontend/script.js` | Minimal non-visual integration only | 2,371 | `473AAAD8EBEA30E06716A2543D9CFAA4BF96424B03324837B2AA7F251EF140A6` |
 | `frontend/ui.js` | Minimal non-visual integration only | 34,114 | `CB9C118E9701B6CD3980CE2BD68F46017FD81DD808A0AF306E806BADC4559115` |
-| `frontend/api.js` | Minimal non-visual integration only (Phase 3 `#Timeline` + Phase 5 Male Voice/TTS + Phase 7 configurable `AGRIVEDA_API_BASE`) | 71,103 | `2420F157485D057497EFAAD88C40ED32F084DAADBE680246F724DF8A8233D707` |
+| `frontend/api.js` | Minimal non-visual integration only (Phase 3/5/7 + My Crop & Notifications sync) | 99,679 | `CCBEDA291B90E5938DACD4DBC0D691ED93BBC0AE638BE62557E9695B163EDA91` |
 | `frontend/README.md` | Reference | 437 | `798A9876D5135BE7A30248604E4988A644C4C9AE21DDAFF5E382E04413841265` |
 
 ## 2. Baseline Visual Snapshots & Deterministic Fixtures

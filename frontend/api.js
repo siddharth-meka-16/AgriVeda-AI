@@ -114,6 +114,24 @@
       unclearNotPlant: "Unclear — not a plant",
       unclearPrefix: "Unclear",
       scanClearPhotoStep: "Please photo a single plant leaf in daylight",
+      emptyCropTitle: "Add your crop",
+      emptyCropSub: "Tap here to set crop, variety & date",
+      emptyCropStage: "Tap above to set planting date",
+      plantedPrefix: "Planted",
+      cropSheetTitle: "My Crop details",
+      cropLabel: "Crop",
+      varietyLabel: "Variety (optional)",
+      varietyPh: "e.g. Arka Vikas / MTU-1010",
+      plotLabel: "Plot",
+      plantedDateLabel: "Planting date",
+      saveCropBtn: "Save crop details",
+      saveNewCropBtn: "Add crop & plot",
+      savingCropBtn: "Saving…",
+      savedPlotsLabel: "Saved plots",
+      addPlotBtn: "+ Add 2nd crop",
+      deleteCropAria: "Remove plot",
+      notifEmpty: "No active alerts right now.",
+      notifTitle: "Field alerts",
     },
     te: {
       couldNotLoadPlan: "ప్రణాళిక లోడ్ కాలేదు",
@@ -153,6 +171,24 @@
       unclearNotPlant: "స్పష్టంగా లేదు — మొక్క కాదు",
       unclearPrefix: "స్పష్టంగా లేదు",
       scanClearPhotoStep: "Please photo a single plant leaf in daylight",
+      emptyCropTitle: "మీ పంటను జోడించండి",
+      emptyCropSub: "పంట, రకం & నాటిన తేదీ కోసం నొక్కండి",
+      emptyCropStage: "పెరుగుదల దశ కోసం పైన నొక్కండి",
+      plantedPrefix: "నాటిన తేదీ",
+      cropSheetTitle: "నా పంట వివరాలు",
+      cropLabel: "పంట",
+      varietyLabel: "రకం (ఐచ్ఛికం)",
+      varietyPh: "ఉదా. అర్క వికాస్ / MTU-1010",
+      plotLabel: "ప్లాట్",
+      plantedDateLabel: "నాటిన తేదీ",
+      saveCropBtn: "పంట వివరాలు సేవ్ చేయండి",
+      saveNewCropBtn: "కొత్త పంట సేవ్ చేయండి",
+      savingCropBtn: "సేవ్ చేస్తోంది…",
+      savedPlotsLabel: "సేవ్ చేసిన ప్లాట్లు",
+      addPlotBtn: "+ 2వ పంట జోడించండి",
+      deleteCropAria: "ప్లాట్ తొలగించు",
+      notifEmpty: "ప్రస్తుతం కొత్త అలర్ట్స్ లేవు.",
+      notifTitle: "పొలం అలర్ట్స్",
     },
     hi: {
       couldNotLoadPlan: "योजना लोड नहीं हो सकी",
@@ -192,6 +228,24 @@
       unclearNotPlant: "स्पष्ट नहीं — पौधा नहीं है",
       unclearPrefix: "स्पष्ट नहीं",
       scanClearPhotoStep: "Please photo a single plant leaf in daylight",
+      emptyCropTitle: "अपनी फसल जोड़ें",
+      emptyCropSub: "फसल, किस्म और रोपाई तिथि चुनें",
+      emptyCropStage: "विकास अवस्था के लिए ऊपर दबाएँ",
+      plantedPrefix: "रोपाई",
+      cropSheetTitle: "मेरी फसल का विवरण",
+      cropLabel: "फसल",
+      varietyLabel: "किस्म (वैकल्पिक)",
+      varietyPh: "जैसे अर्का विकास / MTU-1010",
+      plotLabel: "प्लॉट",
+      plantedDateLabel: "रोपाई की तिथि",
+      saveCropBtn: "फसल विवरण सहेजें",
+      saveNewCropBtn: "नई फसल जोड़ें",
+      savingCropBtn: "सहेजा जा रहा है…",
+      savedPlotsLabel: "सहेजे गए प्लॉट",
+      addPlotBtn: "+ दूसरी फसल जोड़ें",
+      deleteCropAria: "प्लॉट हटाएं",
+      notifEmpty: "अभी कोई सक्रिय अलर्ट नहीं है।",
+      notifTitle: "खेत अलर्ट",
     },
   };
 
@@ -1618,18 +1672,213 @@
     return refreshScanTexts;
   }
 
-  // 2B. MY CROP TIMELINE (#Timeline) — non-visual SQLite sync
-  function initTimelineScreen() {
+  // 2B. MY CROP TIMELINE (#Timeline) & NOTIFICATIONS (.bell) — non-visual SQLite sync
+  const CROP_CHOICES = [
+    { id: "tomato", labels: { en: "Tomato", te: "టమాటా", hi: "टमाटर" } },
+    { id: "paddy", labels: { en: "Paddy", te: "వరి", hi: "धान" } },
+    { id: "chilli", labels: { en: "Chilli", te: "మిరప", hi: "मिर्च" } },
+    { id: "cotton", labels: { en: "Cotton", te: "పత్తి", hi: "कपास" } },
+    { id: "maize", labels: { en: "Maize", te: "మొక్కజొన్న", hi: "मक्का" } },
+    { id: "groundnut", labels: { en: "Groundnut", te: "వేరుశనగ", hi: "मूंगफली" } },
+    { id: "black gram", labels: { en: "Black gram", te: "మినుము", hi: "उड़द" } },
+    { id: "green gram", labels: { en: "Green gram", te: "పెసర", hi: "मूंग" } },
+    { id: "red gram", labels: { en: "Red gram", te: "కంది", hi: "अरहर" } },
+    { id: "bengal gram", labels: { en: "Bengal gram", te: "శనగ", hi: "चना" } },
+    { id: "wheat", labels: { en: "Wheat", te: "గోధుమ", hi: "गेहूँ" } },
+    { id: "soybean", labels: { en: "Soybean", te: "సోయాబీన్", hi: "सोयाबीन" } },
+    { id: "sorghum", labels: { en: "Sorghum", te: "జొన్న", hi: "ज्वार" } },
+    { id: "millet", labels: { en: "Millet", te: "సజ్జలు", hi: "बाजरा" } },
+    { id: "okra", labels: { en: "Okra", te: "బెండ", hi: "भिंडी" } },
+    { id: "mustard", labels: { en: "Mustard", te: "ఆవాలు", hi: "सरसों" } },
+    { id: "sesame", labels: { en: "Sesame", te: "నువ్వులు", hi: "तिल" } },
+  ];
+
+  const PLOT_CHOICES = ["Plot 1", "Plot 2", "North Plot", "South Plot"];
+
+  function cropDisplayName(cropName, langCode) {
+    const key = String(cropName || "").trim().toLowerCase();
+    const found = CROP_CHOICES.find((c) => c.id === key);
+    if (found) return found.labels[langCode] || found.labels.en;
+    const raw = String(cropName || "").trim();
+    return raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : "";
+  }
+
+  function formatCropHeading(cropName, langCode) {
+    const key = String(cropName || "").trim().toLowerCase();
+    const found = CROP_CHOICES.find((c) => c.id === key);
+    const label = found ? found.labels[langCode] || found.labels.en : cropName;
+    if (langCode === "te") return `నా ${label} పంట`;
+    if (langCode === "hi") return `मेरी ${label} की फसल`;
+    return `My ${String(label).toLowerCase()} crop`;
+  }
+
+  function localTodayIso(daysAgo = 0) {
+    const d = new Date(Date.now() - daysAgo * 86400000);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  function defaultPlantingDate(daysAgo = 21) {
+    return localTodayIso(daysAgo);
+  }
+
+  function initNotificationsBell() {
+    const appRoot = document.getElementById("app");
+    const bellBtns = [...document.querySelectorAll('button[aria-label="Notifications"]')];
+    let liveReady = false;
+    let latestItems = [];
+
+    const updateBadges = (unreadCount) => {
+      bellBtns.forEach((b) => b.classList.toggle("has-unread", unreadCount > 0));
+    };
+
+    const syncNotifications = async () => {
+      const lang = currentLang();
+      try {
+        const data = await fetchJsonWithTimeout(
+          `/api/notifications?language=${encodeURIComponent(lang)}`,
+          { credentials: apiCredentials() },
+          lang
+        );
+        if (data && Array.isArray(data.items)) {
+          liveReady = true;
+          latestItems = data.items;
+          updateBadges(Number(data.unread_count || 0));
+        }
+      } catch (err) {
+        if (err && err.isNoBackend) {
+          liveReady = false;
+        }
+      }
+    };
+
+    const renderLiveSheet = async () => {
+      if (!appRoot) return;
+      const lang = currentLang();
+      await syncNotifications();
+      const backdrop = ensureSharedSheet(appRoot);
+      if (!backdrop) return;
+      const titleEl = backdrop.querySelector(".sheet-title");
+      const bodyEl = backdrop.querySelector(".sheet-body");
+      if (titleEl) titleEl.textContent = msg(lang, "notifTitle");
+      if (bodyEl) {
+        bodyEl.innerHTML = "";
+        if (!latestItems.length) {
+          const emptyCard = document.createElement("div");
+          emptyCard.className = "sheet-alert";
+          const sDiv = document.createElement("div");
+          sDiv.className = "sheet-alert-s";
+          sDiv.textContent = msg(lang, "notifEmpty");
+          emptyCard.appendChild(sDiv);
+          bodyEl.appendChild(emptyCard);
+        } else {
+          latestItems.forEach((item) => {
+            const card = document.createElement("div");
+            card.className = "sheet-alert";
+            const tDiv = document.createElement("div");
+            tDiv.className = "sheet-alert-t";
+            tDiv.textContent = item.title;
+            const sDiv = document.createElement("div");
+            sDiv.className = "sheet-alert-s";
+            sDiv.textContent = item.body;
+            card.append(tDiv, sDiv);
+            bodyEl.appendChild(card);
+          });
+        }
+      }
+      const sheetEl = backdrop.querySelector(".glass-sheet");
+      if (sheetEl) sheetEl.scrollTop = 0;
+      backdrop.classList.add("open");
+      if (latestItems.some((i) => !i.is_read)) {
+        try {
+          const res = await fetchJsonWithTimeout(
+            "/api/notifications/read",
+            {
+              method: "POST",
+              credentials: apiCredentials(),
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ language: lang }),
+            },
+            lang
+          );
+          if (res && typeof res.unread_count === "number") {
+            updateBadges(res.unread_count);
+          } else {
+            updateBadges(0);
+          }
+        } catch (_) {}
+      }
+    };
+
+    if (appRoot) {
+      appRoot.addEventListener(
+        "click",
+        (e) => {
+          const btn = e.target && e.target.closest ? e.target.closest('button[aria-label="Notifications"]') : null;
+          if (!btn || !liveReady) return;
+          e.stopPropagation();
+          e.preventDefault();
+          renderLiveSheet();
+        },
+        true
+      );
+    }
+
+    syncNotifications();
+    return syncNotifications;
+  }
+
+  function ensureSharedSheet(appRoot) {
+    let backdrop = appRoot.querySelector(".sheet-backdrop");
+    if (!backdrop) {
+      backdrop = document.createElement("div");
+      backdrop.className = "sheet-backdrop";
+      backdrop.setAttribute("role", "dialog");
+      backdrop.setAttribute("aria-modal", "true");
+      backdrop.innerHTML =
+        '<div class="glass-sheet"><div class="sheet-head"><div class="sheet-title"></div><button type="button" class="sheet-close" aria-label="Close">×</button></div><div class="sheet-body"></div></div>';
+      appRoot.appendChild(backdrop);
+      backdrop.addEventListener("click", (e) => {
+        if (e.target === backdrop || e.target.closest(".sheet-close")) {
+          backdrop.classList.remove("open");
+        }
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && backdrop.classList.contains("open")) {
+          backdrop.classList.remove("open");
+        }
+      });
+    }
+    const sheetEl = backdrop.querySelector(".glass-sheet");
+    if (sheetEl) sheetEl.scrollTop = 0;
+    return backdrop;
+  }
+
+  function initTimelineScreen(onProfileOrTaskUpdated) {
     const tlEl = document.getElementById("Timeline");
     if (!tlEl) return null;
+    const appRoot = document.getElementById("app");
 
     const titleEl = tlEl.querySelector('[data-i18n="tl_title"]');
     const subEl = tlEl.querySelector('[data-i18n="tl_sub"]');
-    const progressRing = tlEl.querySelector(".col > div:nth-of-type(3) > div");
-    const daysEl = progressRing ? progressRing.querySelector("div > div:first-child") : null;
+    const headerTapEl = titleEl ? titleEl.parentElement : null;
+    const ringCardEl = tlEl.querySelector(".col > div:nth-of-type(3)");
+    const progressRing = ringCardEl ? ringCardEl.querySelector("div") : null;
+    const daysSinceEl = tlEl.querySelector('[data-i18n="days_since"]');
+    const daysEl = daysSinceEl
+      ? daysSinceEl.previousElementSibling
+      : progressRing
+      ? progressRing.querySelector(":scope > div > div:first-child")
+      : null;
     const taskRows = [...tlEl.querySelectorAll(".col > div:nth-of-type(4) > div:nth-of-type(n+2)")];
     const stageEl = tlEl.querySelector('[data-i18n="flowering"]');
     const stageBars = [...tlEl.querySelectorAll(".col > div:nth-of-type(5) > div:nth-of-type(2) > div > div")];
+
+    let lastTimelineData = null;
+    let backendLive = false;
+    let isOpeningCropSheet = false;
 
     const setRingPct = (pct) => {
       if (!progressRing || typeof pct !== "number") return;
@@ -1637,79 +1886,454 @@
       progressRing.style.background = `conic-gradient(#DFF63B 0 ${clamped}%,rgba(255,255,255,.18) 0)`;
     };
 
+    const syncLocalTasksCache = (tasksList) => {
+      try {
+        const nextMap = {};
+        (tasksList || []).forEach((tk, idx) => {
+          const k = tk.task_key || `t${idx}`;
+          nextMap[k] = Boolean(tk.done);
+        });
+        localStorage.setItem("agriveda.tasks", JSON.stringify(nextMap));
+      } catch (_) {}
+    };
+
+    const applyTimelineData = (data, lang) => {
+      lastTimelineData = data;
+      if (data && data.has_profile && data.crop_profile) {
+        const cp = data.crop_profile;
+        uiSet(titleEl, formatCropHeading(cp.crop_name, lang));
+        const subParts = [cp.plot_label || "Plot 1"];
+        if (cp.variety) subParts.push(cp.variety);
+        if (cp.planted_date) subParts.push(`${msg(lang, "plantedPrefix")} ${cp.planted_date}`);
+        uiSet(subEl, subParts.join(" · "));
+
+        if (daysEl && typeof data.days_since_planting === "number") {
+          uiSet(daysEl, String(data.days_since_planting));
+        }
+        if (stageEl && data.stage_label) {
+          uiSet(stageEl, data.stage_label);
+        }
+        if (typeof data.stage_index === "number") {
+          stageBars.forEach((bar, idx) => {
+            bar.style.background = idx <= data.stage_index ? "#DFF63B" : "rgba(255,255,255,.2)";
+          });
+        }
+        setRingPct(data.progress_pct);
+      } else {
+        // Honest empty crop state when live backend is connected (no hardcoded sample numbers/text)
+        uiSet(titleEl, msg(lang, "emptyCropTitle"));
+        uiSet(subEl, msg(lang, "emptyCropSub"));
+        if (daysEl) uiSet(daysEl, "–");
+        if (stageEl) uiSet(stageEl, msg(lang, "emptyCropStage"));
+        stageBars.forEach((bar) => {
+          bar.style.background = "rgba(255,255,255,.2)";
+        });
+        setRingPct(0);
+      }
+
+      if (data && Array.isArray(data.tasks) && data.tasks.length > 0) {
+        syncLocalTasksCache(data.tasks);
+        taskRows.forEach((row, rIdx) => {
+          const serverTask = data.tasks.find((t) => t.task_key === `t${rIdx}`) || data.tasks[rIdx];
+          if (!serverTask) return;
+          const titleNode = row.querySelector(".task-title") || row.children[1]?.children[0];
+          const subNode = row.children[1]?.children[1];
+          uiSet(titleNode, serverTask.title);
+          uiSet(subNode, serverTask.subtitle);
+          const done = Boolean(serverTask.done);
+          row.classList.toggle("task-done", done);
+          row.setAttribute("aria-pressed", done ? "true" : "false");
+        });
+      } else if (data && !data.has_profile) {
+        syncLocalTasksCache([]);
+        taskRows.forEach((row) => {
+          row.classList.remove("task-done");
+          row.setAttribute("aria-pressed", "false");
+        });
+      }
+    };
+
     const syncTimeline = async () => {
       const lang = currentLang();
       try {
         const data = await fetchJsonWithTimeout(
           `/api/timeline?language=${encodeURIComponent(lang)}`,
-          { credentials: "same-origin" },
+          { credentials: apiCredentials() },
           lang
         );
-        if (data && data.has_profile && data.crop_profile) {
-          uiSet(titleEl, data.crop_profile.crop_name);
-          uiSet(subEl, data.crop_profile.plot_label || "Plot 1");
-          if (daysEl && typeof data.days_since_planting === "number") {
-            uiSet(daysEl, String(data.days_since_planting));
-          }
-          if (stageEl && data.stage_label) {
-            uiSet(stageEl, data.stage_label);
-          }
-          if (typeof data.stage_index === "number") {
-            stageBars.forEach((bar, idx) => {
-              bar.style.background = idx <= data.stage_index ? "#DFF63B" : "rgba(255,255,255,.2)";
-            });
-          }
-          setRingPct(data.progress_pct);
-        }
-        if (data && Array.isArray(data.tasks) && data.tasks.length > 0) {
-          taskRows.forEach((row, rIdx) => {
-            const serverTask = data.tasks.find((t) => t.task_key === `t${rIdx}`) || data.tasks[rIdx];
-            if (!serverTask) return;
-            if (data.has_profile) {
-              const titleNode = row.querySelector(".task-title") || row.children[1]?.children[0];
-              const subNode = row.children[1]?.children[1];
-              uiSet(titleNode, serverTask.title);
-              uiSet(subNode, serverTask.subtitle);
-            }
-            const done = Boolean(serverTask.done);
-            row.classList.toggle("task-done", done);
-            row.setAttribute("aria-pressed", done ? "true" : "false");
-          });
-        }
+        backendLive = true;
+        applyTimelineData(data, lang);
       } catch (err) {
-        if (err && err.isNoBackend) return;
+        if (err && err.isNoBackend) {
+          backendLive = false;
+          return;
+        }
       }
     };
 
-    taskRows.forEach((row, rIdx) => {
-      const sendToggle = () => {
-        setTimeout(async () => {
-          const done = row.classList.contains("task-done");
-          try {
-            const res = await fetchJsonWithTimeout(
-              "/api/tasks/toggle",
-              {
-                method: "POST",
-                credentials: "same-origin",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  task_key: `t${rIdx}`,
-                  done,
-                  language: currentLang(),
-                }),
-              },
-              currentLang()
-            );
-            if (res && typeof res.progress_pct === "number") {
-              setRingPct(res.progress_pct);
-            }
-          } catch (_) {}
-        }, 0);
+    const openCropSetupSheet = async () => {
+      if (!appRoot || isOpeningCropSheet) return;
+      const lang = currentLang();
+      const backdrop = ensureSharedSheet(appRoot);
+      if (backdrop.classList.contains("open")) return;
+      isOpeningCropSheet = true;
+
+      let savedCrops = [];
+      try {
+        const listRes = await fetchJsonWithTimeout(
+          `/api/crops?language=${encodeURIComponent(lang)}`,
+          { credentials: apiCredentials() },
+          lang
+        );
+        backendLive = true;
+        if (listRes && Array.isArray(listRes.crops)) savedCrops = listRes.crops;
+      } catch (_) {
+      } finally {
+        isOpeningCropSheet = false;
+      }
+
+      const titleNode = backdrop.querySelector(".sheet-title");
+      const bodyNode = backdrop.querySelector(".sheet-body");
+      if (titleNode) titleNode.textContent = msg(lang, "cropSheetTitle");
+
+      const currentCp = (lastTimelineData && lastTimelineData.crop_profile) || {};
+      const activeRow = savedCrops.find((s) => s.is_active) || null;
+      let editingCropId =
+        currentCp && currentCp.id
+          ? Number(currentCp.id)
+          : activeRow
+          ? Number(activeRow.id)
+          : null;
+      let selectedCrop = (currentCp.crop_name || "tomato").toLowerCase();
+      let selectedPlot = currentCp.plot_label || "Plot 1";
+
+      const inputStyle =
+        "width:100%;box-sizing:border-box;padding:11px 14px;border-radius:16px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.09);color:#fff;font:400 14px Urbanist,'Noto Sans Telugu','Noto Sans Devanagari',sans-serif;outline:none";
+
+      bodyNode.innerHTML = "";
+
+      const syncSaveBtnLabel = () => {
+        if (!saveBtn) return;
+        saveBtn.textContent =
+          editingCropId === null && savedCrops.length > 0
+            ? msg(lang, "saveNewCropBtn")
+            : msg(lang, "saveCropBtn");
       };
-      row.addEventListener("click", sendToggle);
-      row.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") sendToggle();
+
+      const pickNextUnusedPlot = () => {
+        const usedPlots = new Set(savedCrops.map((c) => String(c.plot_label || "").toLowerCase()));
+        const free = PLOT_CHOICES.find((p) => !usedPlots.has(p.toLowerCase()));
+        return free || `Plot ${savedCrops.length + 1}`;
+      };
+
+      let addNewChipBtn = null;
+      const savedLbl = document.createElement("div");
+      savedLbl.className = "sheet-label";
+      savedLbl.textContent = msg(lang, "savedPlotsLabel");
+      const savedWrap = document.createElement("div");
+      savedWrap.className = "sheet-chips";
+
+      const renderSavedChips = () => {
+        savedWrap.innerHTML = "";
+        savedCrops.forEach((sc) => {
+          const itemWrap = document.createElement("div");
+          itemWrap.style.cssText = "display:inline-flex;align-items:center;gap:4px";
+
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "sheet-chip" + (editingCropId === Number(sc.id) ? " on" : "");
+          b.textContent = `${cropDisplayName(sc.crop_name, lang)} · ${sc.plot_label}`;
+          b.addEventListener("click", async () => {
+            try {
+              const activated = await fetchJsonWithTimeout(
+                `/api/crops/${sc.id}/activate?language=${encodeURIComponent(lang)}`,
+                { method: "POST", credentials: apiCredentials() },
+                lang
+              );
+              applyTimelineData(activated, lang);
+              backdrop.classList.remove("open");
+              if (typeof onProfileOrTaskUpdated === "function") onProfileOrTaskUpdated("crop");
+            } catch (_) {}
+          });
+
+          const del = document.createElement("button");
+          del.type = "button";
+          del.setAttribute("aria-label", `${msg(lang, "deleteCropAria")} ${sc.plot_label}`);
+          del.textContent = "×";
+          del.style.cssText =
+            "width:24px;height:24px;border-radius:50%;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08);color:#fff;font-size:15px;line-height:1;padding:0;cursor:pointer";
+          del.addEventListener("click", async (ev) => {
+            ev.stopPropagation();
+            try {
+              const nextTl = await fetchJsonWithTimeout(
+                `/api/crops/${sc.id}?language=${encodeURIComponent(lang)}`,
+                { method: "DELETE", credentials: apiCredentials() },
+                lang
+              );
+              savedCrops = savedCrops.filter((item) => Number(item.id) !== Number(sc.id));
+              applyTimelineData(nextTl, lang);
+              if (typeof onProfileOrTaskUpdated === "function") onProfileOrTaskUpdated("crop");
+              if (nextTl && nextTl.crop_profile && nextTl.crop_profile.id) {
+                editingCropId = Number(nextTl.crop_profile.id);
+                selectedCrop = (nextTl.crop_profile.crop_name || "tomato").toLowerCase();
+                selectedPlot = nextTl.crop_profile.plot_label || "Plot 1";
+                varInput.value = nextTl.crop_profile.variety || "";
+                dateInput.value = nextTl.crop_profile.planted_date || defaultPlantingDate(21);
+              } else {
+                editingCropId = null;
+                selectedPlot = "Plot 1";
+                varInput.value = "";
+              }
+              renderSavedChips();
+              syncSaveBtnLabel();
+            } catch (_) {}
+          });
+
+          itemWrap.append(b, del);
+          savedWrap.appendChild(itemWrap);
+        });
+
+        if (savedCrops.length > 0) {
+          addNewChipBtn = document.createElement("button");
+          addNewChipBtn.type = "button";
+          addNewChipBtn.className = "sheet-chip" + (editingCropId === null ? " on" : "");
+          if (editingCropId !== null) {
+            addNewChipBtn.style.cssText = "border-style:dashed;border-color:rgba(223,246,59,.55);color:#DFF63B";
+          }
+          addNewChipBtn.textContent = msg(lang, "addPlotBtn");
+          addNewChipBtn.addEventListener("click", () => {
+            editingCropId = null;
+            selectedPlot = pickNextUnusedPlot();
+            varInput.value = "";
+            dateInput.value = defaultPlantingDate(14);
+            [...plotChips.children].forEach((n) => {
+              n.classList.toggle("on", n.textContent === selectedPlot);
+            });
+            renderSavedChips();
+            syncSaveBtnLabel();
+          });
+          savedWrap.appendChild(addNewChipBtn);
+        }
+      };
+
+      const cropLbl = document.createElement("div");
+      cropLbl.className = "sheet-label";
+      cropLbl.textContent = msg(lang, "cropLabel");
+      const cropChips = document.createElement("div");
+      cropChips.className = "sheet-chips";
+      CROP_CHOICES.forEach((c) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "sheet-chip" + (selectedCrop === c.id ? " on" : "");
+        chip.textContent = c.labels[lang] || c.labels.en;
+        chip.addEventListener("click", () => {
+          selectedCrop = c.id;
+          [...cropChips.children].forEach((n) => n.classList.remove("on"));
+          chip.classList.add("on");
+        });
+        cropChips.appendChild(chip);
       });
+
+      const plotLbl = document.createElement("div");
+      plotLbl.className = "sheet-label";
+      plotLbl.textContent = msg(lang, "plotLabel");
+      const plotChips = document.createElement("div");
+      plotChips.className = "sheet-chips";
+      PLOT_CHOICES.forEach((pl) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "sheet-chip" + (selectedPlot === pl ? " on" : "");
+        chip.textContent = pl;
+        chip.addEventListener("click", () => {
+          selectedPlot = pl;
+          // Picking a different plot not owned by current edit targets adding a plot cleanly
+          if (editingCropId !== null && currentCp.plot_label && pl !== currentCp.plot_label) {
+            const matchExisting = savedCrops.find(
+              (c) => String(c.plot_label || "").toLowerCase() === pl.toLowerCase()
+            );
+            editingCropId = matchExisting ? Number(matchExisting.id) : null;
+            renderSavedChips();
+            syncSaveBtnLabel();
+          }
+          [...plotChips.children].forEach((n) => n.classList.remove("on"));
+          chip.classList.add("on");
+        });
+        plotChips.appendChild(chip);
+      });
+
+      const varLbl = document.createElement("div");
+      varLbl.className = "sheet-label";
+      varLbl.textContent = msg(lang, "varietyLabel");
+      const varInput = document.createElement("input");
+      varInput.type = "text";
+      varInput.maxLength = 60;
+      varInput.placeholder = msg(lang, "varietyPh");
+      varInput.value = currentCp.variety || "";
+      varInput.style.cssText = inputStyle;
+
+      const dateLbl = document.createElement("div");
+      dateLbl.className = "sheet-label";
+      dateLbl.textContent = msg(lang, "plantedDateLabel");
+      const dateInput = document.createElement("input");
+      dateInput.type = "date";
+      const todayIso = localTodayIso(0);
+      dateInput.max = todayIso;
+      dateInput.value = currentCp.planted_date || defaultPlantingDate(21);
+      dateInput.style.cssText = `${inputStyle};color-scheme:dark`;
+
+      const errNote = document.createElement("div");
+      errNote.style.cssText = "color:#FFB08A;font-size:13px;min-height:18px;margin-top:8px";
+
+      const saveBtn = document.createElement("button");
+      saveBtn.type = "button";
+      saveBtn.style.cssText =
+        "margin-top:8px;width:100%;height:50px;border:0;border-radius:25px;background:#DFF63B;color:#0B2214;font:500 16px Urbanist,sans-serif;cursor:pointer";
+      syncSaveBtnLabel();
+
+      saveBtn.addEventListener("click", async () => {
+        errNote.textContent = "";
+        if (!dateInput.value || dateInput.value > todayIso) {
+          errNote.textContent = msg(lang, "networkError");
+          return;
+        }
+        let savedSoil = "";
+        try {
+          const land = JSON.parse(localStorage.getItem("agriveda.land") || "null");
+          if (land && land.soil) savedSoil = String(land.soil);
+        } catch (_) {}
+
+        saveBtn.disabled = true;
+        saveBtn.textContent = msg(lang, "savingCropBtn");
+        try {
+          const payload = {
+            crop_name: selectedCrop,
+            planted_date: dateInput.value,
+            variety: varInput.value.trim(),
+            soil_type: savedSoil,
+            plot_label: selectedPlot,
+            language: lang,
+          };
+          if (editingCropId !== null) {
+            payload.crop_id = editingCropId;
+          }
+          const saved = await fetchJsonWithTimeout(
+            "/api/crop",
+            {
+              method: "POST",
+              credentials: apiCredentials(),
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+            },
+            lang
+          );
+          backendLive = true;
+          applyTimelineData(saved, lang);
+          backdrop.classList.remove("open");
+          if (typeof onProfileOrTaskUpdated === "function") onProfileOrTaskUpdated("crop");
+        } catch (err) {
+          errNote.textContent = (err && err.message) || msg(lang, "networkError");
+        } finally {
+          saveBtn.disabled = false;
+          syncSaveBtnLabel();
+        }
+      });
+
+      if (savedCrops.length > 0) {
+        renderSavedChips();
+        bodyNode.append(savedLbl, savedWrap);
+      }
+      bodyNode.append(
+        cropLbl,
+        cropChips,
+        plotLbl,
+        plotChips,
+        varLbl,
+        varInput,
+        dateLbl,
+        dateInput,
+        errNote,
+        saveBtn
+      );
+      const sheetEl = backdrop.querySelector(".glass-sheet");
+      if (sheetEl) sheetEl.scrollTop = 0;
+      backdrop.classList.add("open");
+    };
+
+    [headerTapEl, ringCardEl].forEach((trigger) => {
+      if (!trigger) return;
+      trigger.style.cursor = "pointer";
+      trigger.setAttribute("role", "button");
+      trigger.setAttribute("tabindex", "0");
+      trigger.addEventListener("click", openCropSetupSheet);
+      trigger.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          openCropSetupSheet();
+        }
+      });
+    });
+
+    taskRows.forEach((row, rIdx) => {
+      const toggleWithBackend = async (ev) => {
+        if (!backendLive) return;
+        // Stop ui.js's private taskDone/syncRingProgress handler from racing with real SQLite state
+        ev.stopImmediatePropagation();
+        ev.stopPropagation();
+        const prevDone = row.classList.contains("task-done");
+        const nextDone = !prevDone;
+        row.classList.toggle("task-done", nextDone);
+        row.setAttribute("aria-pressed", nextDone ? "true" : "false");
+
+        const key = `t${rIdx}`;
+        try {
+          const curMap = JSON.parse(localStorage.getItem("agriveda.tasks") || "{}") || {};
+          curMap[key] = nextDone;
+          localStorage.setItem("agriveda.tasks", JSON.stringify(curMap));
+        } catch (_) {}
+
+        try {
+          const res = await fetchJsonWithTimeout(
+            "/api/tasks/toggle",
+            {
+              method: "POST",
+              credentials: apiCredentials(),
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                task_key: key,
+                done: nextDone,
+                language: currentLang(),
+              }),
+            },
+            currentLang()
+          );
+          if (res && typeof res.progress_pct === "number") {
+            setRingPct(res.progress_pct);
+          }
+          if (typeof onProfileOrTaskUpdated === "function") onProfileOrTaskUpdated("task");
+        } catch (_) {
+          row.classList.toggle("task-done", prevDone);
+          row.setAttribute("aria-pressed", prevDone ? "true" : "false");
+        }
+      };
+
+      row.addEventListener("click", toggleWithBackend, true);
+      row.addEventListener(
+        "keydown",
+        (ev) => {
+          if (!backendLive) return;
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            toggleWithBackend(ev);
+          }
+        },
+        true
+      );
+    });
+
+    document.addEventListener("screenchange", (ev) => {
+      if (ev && ev.detail && ev.detail.to === "Timeline") {
+        syncTimeline();
+      }
     });
 
     syncTimeline();
@@ -1717,13 +2341,18 @@
   }
 
   const refreshMainPlan = initMainScreen();
-  const refreshTimeline = initTimelineScreen();
+  const refreshNotifications = initNotificationsBell();
+  const refreshTimeline = initTimelineScreen((kind) => {
+    if (kind === "crop" && typeof refreshMainPlan === "function") refreshMainPlan();
+    if (typeof refreshNotifications === "function") refreshNotifications();
+  });
   const refreshAskTexts = initAskScreen();
   const refreshScanTexts = initScanScreen();
 
   document.addEventListener("langchange", () => {
     if (typeof refreshMainPlan === "function") refreshMainPlan();
     if (typeof refreshTimeline === "function") refreshTimeline();
+    if (typeof refreshNotifications === "function") refreshNotifications();
     if (typeof refreshAskTexts === "function") refreshAskTexts();
     if (typeof refreshScanTexts === "function") refreshScanTexts();
   });

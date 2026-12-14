@@ -289,4 +289,9 @@ class RequestProtectionMiddleware(BaseHTTPMiddleware):
             return res
 
         self._apply_security_headers(response, request_id)
+        if request.method in ("GET", "HEAD") and (
+            request.url.path == "/"
+            or request.url.path.endswith((".html", ".js", ".css"))
+        ):
+            response.headers.setdefault("Cache-Control", "no-store, must-revalidate")
         return response

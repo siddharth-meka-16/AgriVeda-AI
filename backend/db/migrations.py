@@ -29,7 +29,7 @@ def discover_migrations(migrations_dir: Path = MIGRATIONS_DIR) -> list[Migration
         prefix, _, rest = path.stem.partition("_")
         if not prefix.isdigit() or not rest:
             raise ValueError(f"Invalid migration filename format: {path.name}")
-        sql_bytes = path.read_bytes()
+        sql_bytes = path.read_bytes().replace(b"\r\n", b"\n")
         checksum = hashlib.sha256(sql_bytes).hexdigest()
         items.append(
             MigrationFile(
@@ -101,7 +101,13 @@ async def apply_migrations(
             sql_text = migration.path.read_text(encoding="utf-8")
             now_iso = datetime.now(timezone.utc).isoformat()
             # Execute DDL/DML statements in one explicit transaction without implicit commits.
-            statements = [stmt.strip() for stmt in sql_text.split(";") if stmt.strip()]
+            raw_statements = [stmt.strip() for stmt in sql_text.split(";") if stmt.strip()]
+            toggles_fk = any(s.upper().startswith("PRAGMA FOREIGN_KEYS=OFF") for s in raw_statements)
+            statements = [
+                s for s in raw_statements if not s.upper().startswith("PRAGMA FOREIGN_KEYS=")
+            ]
+            if toggles_fk:
+                await conn.execute("PRAGMA foreign_keys=OFF;")
             await conn.execute("BEGIN IMMEDIATE;")
             try:
                 for stmt in statements:
@@ -117,6 +123,9 @@ async def apply_migrations(
             except Exception:
                 await conn.rollback()
                 raise
+            finally:
+                if toggles_fk:
+                    await conn.execute("PRAGMA foreign_keys=ON;")
 
         async with conn.execute(
             "SELECT COALESCE(MAX(version), 0) AS max_ver FROM schema_migrations"
